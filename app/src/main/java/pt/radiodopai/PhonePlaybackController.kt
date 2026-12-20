@@ -30,6 +30,7 @@ internal class PhonePlaybackController(
     private var connection: Deferred<MediaController>? = null
     private var controller: MediaController? = null
     private var request: Job? = null
+    private var playRequest: Job? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -92,7 +93,7 @@ internal class PhonePlaybackController(
 
     fun play(station: Station) {
         mutableStatus.value = "A preparar a emissão no telemóvel…"
-        submit("Não foi possível iniciar a reprodução no telemóvel.") { player ->
+        playRequest = submit("Não foi possível iniciar a reprodução no telemóvel.") { player ->
             val uri = if (station.isLocal) {
                 "android.resource://${context.packageName}/${R.raw.teste}"
             } else {
@@ -109,14 +110,26 @@ internal class PhonePlaybackController(
         }
     }
 
-    fun stop() = submit("Não foi possível parar a reprodução no telemóvel.") { player ->
-        player.stop()
-        mutableStatus.value = "Reprodução no telemóvel parada."
+    fun switchIfPlaying(station: Station) {
+        val player = controller
+        val playing = player != null && player.playWhenReady && player.playerError == null &&
+            (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
+        if (playRequest?.isActive == true || (request?.isActive != true && playing)) {
+            play(station)
+        }
     }
 
-    private fun submit(errorMessage: String, action: (MediaController) -> Unit) {
+    fun stop() {
+        playRequest = null
+        submit("Não foi possível parar a reprodução no telemóvel.") { player ->
+            player.stop()
+            mutableStatus.value = "Reprodução no telemóvel parada."
+        }
+    }
+
+    private fun submit(errorMessage: String, action: (MediaController) -> Unit): Job {
         request?.cancel()
-        request = scope.launch {
+        val job = scope.launch {
             try {
                 action(connect().await())
             } catch (e: CancellationException) {
@@ -125,6 +138,8 @@ internal class PhonePlaybackController(
                 mutableStatus.value = errorMessage
             }
         }
+        request = job
+        return job
     }
 
     private fun closeConnection() {

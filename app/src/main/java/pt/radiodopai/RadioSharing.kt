@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.update
 data class SharingState(
     val status: String = "Liga o N-30 e usa a rede Wi-Fi de casa.",
     val detail: String = "",
-    val active: Boolean = false
+    val active: Boolean = false,
+    val directPlayback: Boolean = false
 )
 
 internal object RadioSharing {

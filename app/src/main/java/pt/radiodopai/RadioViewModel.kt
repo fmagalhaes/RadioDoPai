@@ -48,17 +48,25 @@ class RadioViewModel(
 
     fun chooseStation(index: Int) {
         val station = stations[index]
+        val changed = selection.value.second != station
         selection.value = index to station
         savedStateHandle["selectedPath"] = station.path
         savedStateHandle["selectedFormatPath"] = station.path
         if (!station.isLocal) prefs.edit().putString("lastPath", station.path).apply()
+        if (changed) updatePlayback()
     }
 
     fun chooseFormat(stream: Station) {
         val index = selection.value.first
-        if (stream !in stationFormats(stations[index])) return
+        if (stream == selection.value.second || stream !in stationFormats(stations[index])) return
         selection.value = index to stream
         savedStateHandle["selectedFormatPath"] = stream.path
+        updatePlayback()
+    }
+
+    private fun updatePlayback() {
+        phone.switchIfPlaying(selection.value.second)
+        if (RadioSharing.state.value.directPlayback) execute(SWITCH)
     }
 
     fun requestNotificationPermission(mode: String): Boolean {
@@ -83,7 +91,8 @@ class RadioViewModel(
             .putExtra("index", selected)
             .putExtra("formatPath", stream.path)
         try {
-            if (mode == END) context.startService(command) else context.startForegroundService(command)
+            if (mode == END || mode == SWITCH) context.startService(command) else context.startForegroundService(command)
+            if (mode != SWITCH) RadioSharing.update { it.copy(directPlayback = mode == PLAY) }
         } catch (_: Exception) {
             RadioSharing.update { it.copy(status = "Abre a aplicação e volta a tentar.") }
         }

@@ -128,7 +128,7 @@ class RadioScreenTest {
     }
 
     @Test
-    fun stationAndFormatSelectionRequiresExplicitPlayback() {
+    fun stationAndFormatSelectionAndPlaybackActions() {
         val commands = mutableListOf<String>()
         compose.setContent {
             var selected by remember { mutableIntStateOf(0) }

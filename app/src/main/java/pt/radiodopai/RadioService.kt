@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 const val PLAY = "pt.radiodopai.PLAY"
+internal const val SWITCH = "pt.radiodopai.SWITCH"
 const val MANUAL = "pt.radiodopai.MANUAL"
 const val END = "pt.radiodopai.END"
 const val PREFS = "radio"
@@ -67,15 +68,22 @@ class RadioService : Service() {
             return START_NOT_STICKY
         }
 
+        // A selection change must not revive a stopped or manual-only session.
+        if (intent.action == SWITCH && (session == null || !RadioSharing.state.value.directPlayback)) {
+            if (session == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         val canonical = stations.getOrElse(intent.getIntExtra("index", 0)) { stations.first() }
         val station = stationFormats(canonical).find { it.path == intent.getStringExtra("formatPath") } ?: canonical
-        val command = Command(intent.action, station)
+        val command = Command(if (intent.action == SWITCH) PLAY else intent.action, station)
         session?.let {
+            RadioSharing.update { it.copy(directPlayback = command.mode == PLAY) }
             it.submit(command)
             return START_NOT_STICKY
         }
 
-        RadioSharing.update { SharingState(status = "A iniciar a rádio…", active = true) }
+        RadioSharing.update { SharingState(status = "A iniciar a rádio…", active = true, directPlayback = command.mode == PLAY) }
         nm.createNotificationChannel(NotificationChannel(channel, "Rádio no Pioneer", NotificationManager.IMPORTANCE_LOW))
         try {
             startForeground(notice, notification())
@@ -164,6 +172,7 @@ class RadioService : Service() {
                 }
                 val status = RadioSharing.state.value.status
                 if (elapsed > 20000L && (status.startsWith("A enviar") || status.startsWith("Pedido enviado"))) {
+                    RadioSharing.update { it.copy(directPlayback = false) }
                     status("Sem transmissão. $HINT")
                 }
             }
@@ -239,6 +248,7 @@ class RadioService : Service() {
         }
 
         private suspend fun execute(command: Command, server: MediaServer) {
+            RadioSharing.update { it.copy(directPlayback = command.mode == PLAY) }
             if (command.mode != PLAY) {
                 status(HINT)
                 return
@@ -252,6 +262,7 @@ class RadioService : Service() {
                 null
             }
             if (player == null) {
+                RadioSharing.update { it.copy(directPlayback = false) }
                 status("Sem controlo direto. $HINT")
                 return
             }
@@ -261,6 +272,7 @@ class RadioService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                RadioSharing.update { it.copy(directPlayback = false) }
                 status("O N-30 não aceitou o comando. $HINT")
             }
         }
