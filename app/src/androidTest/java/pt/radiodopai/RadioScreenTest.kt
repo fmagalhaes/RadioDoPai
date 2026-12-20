@@ -1,6 +1,8 @@
 package pt.radiodopai
 
 import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -13,11 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,7 +36,54 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RadioScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun contentScrollsBehindSystemBarsWithSafeFirstAndLastItems() {
+        compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
+        compose.setContent {
+            RadioTheme {
+                RadioScreen(
+                    selected = 0,
+                    stream = stations.first(),
+                    status = "Liga o N-30 e usa a rede Wi-Fi de casa.",
+                    detail = "Pioneer N-30",
+                    sharing = false,
+                    phoneState = "Telemóvel · sem reprodução",
+                    onStationSelected = {},
+                    onFormatSelected = {},
+                    onPlayPioneer = {},
+                    onPlayPhone = {},
+                    onStopPhone = {},
+                    onStopSharing = {},
+                    onManual = {}
+                )
+            }
+        }
+
+        val (insets, windowHeight) = compose.runOnIdle {
+            val decor = compose.activity.window.decorView
+            val safeInsets = checkNotNull(ViewCompat.getRootWindowInsets(decor))
+                .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            safeInsets to decor.height
+        }
+
+        val scroll = compose.onNode(hasScrollAction())
+        val viewport = scroll.fetchSemanticsNode().boundsInWindow
+        if (insets.top > 0) {
+            assertTrue(viewport.top < insets.top)
+        }
+        if (insets.bottom > 0) {
+            assertTrue(viewport.bottom > windowHeight - insets.bottom)
+        }
+        val heading = compose.onNodeWithText("Rádio do Pai").fetchSemanticsNode().boundsInWindow
+        assertTrue(heading.top >= insets.top)
+
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100000f) }
+        val lastButton = compose.onNodeWithText("Teste local de 9 segundos").fetchSemanticsNode().boundsInWindow
+        assertTrue(lastButton.bottom <= windowHeight - insets.bottom)
+        compose.onNodeWithText("Teste local de 9 segundos").assertIsDisplayed()
+    }
 
     @Test
     fun usesSystemDynamicColors() {

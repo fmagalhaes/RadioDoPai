@@ -1,14 +1,20 @@
 package pt.radiodopai
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -39,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -75,11 +83,14 @@ fun RadioScreen(
 
     Surface(modifier = Modifier.fillMaxSize(), color = colors.surface) {
         Box(
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(scroll).padding(20.dp),
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxSize()
+                    .verticalScroll(scroll)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -193,6 +204,7 @@ fun RadioScreen(
                     }
                 }
             }
+            SystemBarProtection()
         }
     }
 
@@ -214,6 +226,41 @@ fun RadioScreen(
                 dialog = null
             },
             onDismiss = { dialog = null }
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.SystemBarProtection() {
+    val density = LocalDensity.current
+    val insets = WindowInsets.safeDrawing
+    val top = with(density) { insets.getTop(this).toDp() }
+    val bottom = with(density) { insets.getBottom(this).toDp() }
+    val surface = MaterialTheme.colorScheme.surface
+    val fade = 16.dp
+
+    if (top > 0.dp) {
+        Spacer(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + fade)
+                .background(
+                    Brush.verticalGradient(
+                        0f to surface,
+                        top / (top + fade) to surface.copy(alpha = 0.9f),
+                        1f to surface.copy(alpha = 0f)
+                    )
+                )
+        )
+    }
+    if (bottom > 0.dp) {
+        Spacer(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottom + fade)
+                .background(
+                    Brush.verticalGradient(
+                        0f to surface.copy(alpha = 0f),
+                        fade / (bottom + fade) to surface.copy(alpha = 0.9f),
+                        1f to surface
+                    )
+                )
         )
     }
 }
