@@ -44,7 +44,7 @@ Abre a pasta que contém settings.gradle.kts no Android Studio com JDK 17 e SDK 
 
 ## Validação do núcleo em computador
 
-O ecrã usa Jetpack Compose e Material 3. Para executar os testes da interface num emulador Android, usa `./gradlew :app:connectedDebugAndroidTest` com o emulador ligado. O teste utiliza ações de reprodução simuladas para verificar a seleção explícita de estação e formato, a partilha pelo Music Server, o teste local e os controlos de paragem.
+O ecrã usa Jetpack Compose e Material 3. Para executar os testes da interface num emulador Android, usa `./gradlew :app:connectedDebugAndroidTest` com o emulador ligado. Os testes do ecrã utilizam ações de reprodução simuladas para verificar a seleção explícita de estação e formato, a partilha pelo Music Server, o teste local e os controlos de paragem. Os testes do ViewModel verificam a recriação da Activity, a atualização do estado da partilha e os eventos do Media3 durante a reprodução da amostra local.
 
 Para verificar o estilo Kotlin do módulo Android, executa `./gradlew :app:ktlintCheck` (no Windows, `gradlew.bat :app:ktlintCheck`). A configuração está em `.editorconfig`. O programa autónomo em `tests/Check.kt` não pertence ao módulo Android e não é verificado por esta tarefa. Para formatar o módulo, existe `./gradlew :app:ktlintFormat`; revê as alterações antes de as guardar.
 

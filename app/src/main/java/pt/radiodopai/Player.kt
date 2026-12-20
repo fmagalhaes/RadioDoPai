@@ -59,17 +59,20 @@ data class Player(val control: URL, val type: String) {
         }
     }
 
-    fun play(st: Station, c: Catalog) {
+    fun play(st: Station, c: Catalog, checkActive: () -> Unit = {}) {
         val url = esc(c.base + "/" + st.path)
         fun select(meta: String) = send(
             "SetAVTransportURI",
             "<CurrentURI>$url</CurrentURI><CurrentURIMetaData>${esc(meta)}</CurrentURIMetaData>"
         )
+        checkActive()
         try {
             select(c.meta(st))
         } catch (_: IOException) {
+            checkActive()
             select("")
         }
+        checkActive()
         send("Play", "<Speed>1</Speed>")
     }
 
@@ -94,7 +97,7 @@ data class Player(val control: URL, val type: String) {
         }
 
         // Only standard SSDP device advertisements on the current Wi-Fi subnet.
-        fun find(srv: MediaServer): Player? {
+        fun find(srv: MediaServer, checkActive: () -> Unit = {}): Player? {
             val target = InetSocketAddress(group, 1900)
             val found = linkedMapOf<InetAddress, URL>()
             MulticastSocket(null).use { s ->
@@ -104,10 +107,12 @@ data class Player(val control: URL, val type: String) {
                 s.soTimeout = 270
                 fun ask(type: String) = s.sendText("M-SEARCH * HTTP/1.1\r\nHOST: $group:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: $type\r\n\r\n", target)
                 repeat(2) {
+                    checkActive()
                     ask(rendererType)
                     ask(service("AVTransport"))
                     val deadline = System.nanoTime() + 1200000000L
                     while (System.nanoTime() < deadline && found.size < 8) {
+                        checkActive()
                         val p = DatagramPacket(ByteArray(4096), 4096)
                         try {
                             s.receive(p)
@@ -122,7 +127,10 @@ data class Player(val control: URL, val type: String) {
                         runCatching { found[p.address] = URL(loc).onDevice(p.address) }
                     }
                     if (found.isNotEmpty()) {
-                        val players = found.mapNotNull { (ip, url) -> runCatching { read(ip, url) }.getOrNull() }
+                        val players = found.mapNotNull { (ip, url) ->
+                            checkActive()
+                            runCatching { read(ip, url) }.getOrNull()
+                        }
                         if (players.isNotEmpty()) return players.singleOrNull()
                         found.clear()
                     }

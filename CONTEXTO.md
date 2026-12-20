@@ -22,6 +22,8 @@ A solução Android procura dispensar um Raspberry Pi, portátil, Termux, root e
 | Interface Compose (emulador Pixel 7, Android 14) | A versão anterior e a versão Compose foram instaladas e comparadas visualmente. O teste instrumentado passou para seleção explícita de estação e formato, ações de reprodução e paragem, Music Server e teste local. | O teste usa ações simuladas. A utilização no Pixel 7a físico e a reprodução no N-30 continuam por validar. |
 | Material You (emulador Pixel 7, Android 14) | Comparação visual dos modos claro e escuro com cores dinâmicas. Os três testes de interface passaram em ambos os modos, incluindo as cores do sistema e as paletas de reserva. | A reprodução continua simulada nos testes de interface. O ícone temático e a utilização no Pixel 7a físico ainda não foram validados. |
 | Edge-to-edge (emuladores Android 14 e 16) | Os quatro testes de interface passaram no Pixel 7 com gestos e com três botões, e no Android 16. O teste de margens passou também em modo horizontal no Android 16. O Espresso foi atualizado para 3.7.0 para permitir os testes nesta versão. | Os testes usam ações de reprodução simuladas. A utilização no Pixel 7a e no Pioneer físicos continua por validar. |
+| ViewModel, StateFlow e coroutines (computador) | Compilação do APK, ktlint e lint concluídos. O ensaio JVM confirmou o catálogo, a partilha HTTP, o AVTransport simulado e o cancelamento antes de Play. O PCM da amostra original e da saída coincide. | O teste usa uma amostra local e um recetor simulado. |
+| ViewModel, StateFlow e coroutines (emulador Pixel 7, Android 14) | Os sete testes instrumentados passaram, incluindo a recriação da Activity, a atualização do estado da partilha e a reprodução e paragem da amostra FLAC no Media3. O teste detetou um problema de empacotamento do FLAC local que foi corrigido. | A partilha e o Pioneer usam estados ou ações simulados. A reprodução foi verificada pelo estado do Media3 no emulador. |
 
 A app atual usa UPnP e MUSIC SERVER. O YTuner era uma experiência distinta com DNS e HTTP nas portas 53 e 80. Não se adotou essa configuração para um telemóvel pessoal que sai de casa. Se o N-30 ainda apontar para o portátil, repor o DHCP em On, como estava originalmente. Os IP da sessão de teste eram temporários. Não os gravar no código.
 
@@ -41,15 +43,21 @@ O módulo app usa Kotlin, pacote pt.radiodopai, Jetpack Compose e Material 3. O 
 
 | Ficheiro | Responsabilidade |
 |---|---|
-| MainActivity.kt | Estado da interface, seleção, preferências, permissões e controlo dos serviços de reprodução. A chave lastPath evita que uma reordenação mude a estação guardada. |
+| MainActivity.kt | Permissões, ligação ao ViewModel e recolha de estado Compose de acordo com o ciclo de vida da Activity. |
+| RadioViewModel.kt | Seleção e preferências, SavedStateHandle para recriação, pedidos de reprodução e StateFlow com o estado do ecrã. A chave lastPath evita que uma reordenação mude a estação guardada. |
+| PhonePlaybackController.kt | Ligação assíncrona ao Media3, observação de eventos do leitor e cancelamento de pedidos anteriores. |
+| PhonePlaybackService.kt | Sessão Media3 e reprodução no telemóvel em segundo plano. |
+| RadioSharing.kt | StateFlow com o estado da sessão Pioneer (estado, mensagem e endereço Wi-Fi). |
 | RadioScreen.kt | Ecrã e diálogos de seleção em Compose e Material 3, com pré-visualizações no Android Studio. |
 | RadioTheme.kt | Cores dinâmicas Material You e paletas de reserva nos modos claro e escuro. |
-| RadioService.kt | Serviço em primeiro plano connectedDevice, notificação, gestão de Wi-Fi e bloqueios, fim após 15 minutos sem transmissão. |
+| RadioService.kt | Serviço em primeiro plano connectedDevice, coroutines ligadas à sessão, comandos UPnP em Dispatchers.IO, notificação, gestão de Wi-Fi e bloqueios, fim após 15 minutos sem transmissão. |
 | Audio.kt | Catálogo, grupos, alinhamento de tramas e remoção do contentor Ogg para entregar FLAC nativo sem recodificação. |
 | Streams.kt | Acesso às fontes e extração de AAC dos segmentos HLS da RTP e BBC. |
 | Upnp.kt | SSDP, servidor HTTP local, ContentDirectory e catálogo DIDL-Lite. |
 | Player.kt | Descoberta do N-30 e controlo AVTransport por SetAVTransportURI e Play. |
 | tests/Check.kt | Teste autónomo de JVM. Não é uma tarefa de testes Android do Gradle. |
+
+O ViewModel conserva a seleção durante a recriação da Activity e agrega o estado dos dois serviços. Os eventos do Media3 e do servidor atualizam a interface através de StateFlow. A sessão UPnP tem um âmbito de coroutines próprio e os pedidos de controlo mais recentes cancelam os anteriores. As operações de sockets e HTTP continuam síncronas no núcleo JVM e executam fora da thread da interface. O recurso `teste.flac` é guardado sem compressão ZIP no APK para permitir a sua abertura pelo Media3 através de um descritor de ficheiro.
 
 O servidor só deve funcionar na rede doméstica enquanto a sessão estiver ativa. Aceita pedidos locais sem autenticação para rotas definidas. O controlo local usa HTTP. A Sesimbra FM usa HTTP. A Naim Classical pode redirecionar os três formatos para HTTP no mesmo servidor, porta 8250. A app admite apenas os três destinos correspondentes no servidor UPnP e usa esses endereços HTTP conhecidos na reprodução local. O alinhamento de MP3 suporta MPEG-1, MPEG-2 e MPEG-2.5 Layer III, necessário para as fontes de 22,05 kHz identificadas no catálogo. Evitar transformar o servidor num proxy de URLs arbitrários.
 

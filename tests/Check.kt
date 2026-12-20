@@ -94,6 +94,15 @@ fun main(args:Array<String>){
             p.play(stations[0],srv.catalog)
             check(requests.size==2 && xml(requests[0].toByteArray()).value("CurrentURI")=="$base/mellow.flac")
             check(xml(requests[1].toByteArray()).value("Speed")=="1")
+            requests.clear()
+            var checks = 0
+            val cancelled = runCatching {
+                p.play(stations[0], srv.catalog) {
+                    if (++checks == 2) throw java.util.concurrent.CancellationException()
+                }
+            }
+            check(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
+            check(requests.size == 1 && xml(requests[0].toByteArray()).value("CurrentURI") == "$base/mellow.flac")
         }finally{fake.stop(0)}
     }
     println("OK · FLAC, HTTP, ContentDirectory, AVTransport")
