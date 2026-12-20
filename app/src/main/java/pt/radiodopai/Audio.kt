@@ -24,7 +24,7 @@ data class Station(
     val label get() = if (isLocal) name else "$name $format"
 }
 
-// One canonical stream per station. No automatic fallback from FLAC to a lossy codec.
+// One preferred stream per station. Alternatives require an explicit choice.
 const val FAV = "Favoritas"
 const val PT = "Portugal"
 val stations = listOf(
@@ -51,7 +51,7 @@ val stations = listOf(
     Station("M80 Nacional", "m80pt.aac", "https://stream-icy.bauermedia.pt/m80nacional.aac", PT),
     Station("Rádio Renascença", "rr.aac", "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_RENASCENCAAAC.aac", PT),
     Station("TSF", "tsf.mp3", "https://tsfdirecto.tsf.pt/tsfdirecto.mp3", PT),
-    Station("Rádio Observador", "observador.mp3", "http://195.23.85.126:8455/stream", PT),
+    Station("Rádio Observador", "observador.mp3", "https://playerservices.streamtheworld.com/api/livestream-redirect/OBSERVADOR.mp3", PT),
     Station("Smooth Jazz", "smoothj.aac", "https://stream-icy.bauermedia.pt/smojazz.aac", PT),
     Station("Rádio RIO Odemira", "odemira.aac", "https://hts02.brascast.com:10476/stream", PT),
     Station("Cidade FM", "cidade.aac", "https://stream-icy.bauermedia.pt/cidade.aac", PT),
@@ -59,6 +59,99 @@ val stations = listOf(
     Station("Sesimbra FM", "sesimbra.mp3", "http://centova.radios.pt:9444/stream/1/", PT, "103,9 MHz"),
     Station("Teste local 9 s", "teste.flac", "", "Diagnóstico")
 )
+
+// Format sources supplied in RadioDoPai-streams.json (2026-12-20).
+// JB Radio 2 publishes its AAC stream, but both formats returned HTTP 503 in the latest check.
+val alternativeStreams = mapOf(
+    "mellow.flac" to listOf(
+        "aac" to "https://stream.radioparadise.com/mellow-320",
+        "mp3" to "https://stream.radioparadise.com/mellow-192"
+    ),
+    "principal.flac" to listOf(
+        "aac" to "https://stream.radioparadise.com/aac-320",
+        "mp3" to "https://stream.radioparadise.com/mp3-192"
+    ),
+    "global.flac" to listOf(
+        "aac" to "https://stream.radioparadise.com/global-320",
+        "mp3" to "https://stream.radioparadise.com/global-192"
+    ),
+    "jb.flac" to listOf(
+        "aac" to "https://mediacp.jb-radio.net:8001/aac"
+    ),
+    "rock.flac" to listOf(
+        "aac" to "https://stream.radioparadise.com/rock-320",
+        "mp3" to "https://stream.radioparadise.com/rock-192"
+    ),
+    "cheese.flac" to listOf(
+        "aac" to "https://station.thecheese.co.nz/listen/the_cheese/aac",
+        "mp3" to "https://station.thecheese.co.nz/listen/the_cheese/128.mp3"
+    ),
+    "smooth.aac" to listOf(
+        "mp3" to "https://stream-icy.bauermedia.pt/smooth.mp3"
+    ),
+    "jazz.flac" to listOf(
+        "aac" to "https://mscp3.live-streams.nl:8342/jazz-high.aac",
+        "mp3" to "https://mscp3.live-streams.nl:8342/jazz-low.mp3"
+    ),
+    "naim.flac" to listOf(
+        "aac" to "https://mscp3.live-streams.nl:8362/high.aac",
+        "mp3" to "https://mscp3.live-streams.nl:8362/low.mp3"
+    ),
+    "classical.flac" to listOf(
+        "aac" to "https://mscp3.live-streams.nl:8252/class-high.aac",
+        "mp3" to "https://mscp3.live-streams.nl:8252/class-low.mp3"
+    ),
+    "antena1.aac" to listOf(
+        "mp3" to "https://radiocast.rtp.pt/antena180a.mp3"
+    ),
+    "antena2.aac" to listOf(
+        "mp3" to "https://radiocast.rtp.pt/antena280a.mp3"
+    ),
+    "antena3.aac" to listOf(
+        "mp3" to "https://radiocast.rtp.pt/antena380a.mp3"
+    ),
+    "fado.aac" to listOf(
+        "mp3" to "https://radiocast.rtp.pt/antena1fado80a.mp3"
+    ),
+    "africa.aac" to listOf(
+        "mp3" to "https://radiocast.rtp.pt/rdpafrica80a.mp3"
+    ),
+    "comercial.aac" to listOf(
+        "mp3" to "https://stream-icy.bauermedia.pt/comercial.mp3"
+    ),
+    "rfm.aac" to listOf(
+        "mp3" to "https://playerservices.streamtheworld.com/api/livestream-redirect/RFM.mp3"
+    ),
+    "m80.aac" to listOf(
+        "mp3" to "https://stream-icy.bauermedia.pt/m80.mp3"
+    ),
+    "m80pt.aac" to listOf(
+        "mp3" to "https://stream-icy.bauermedia.pt/m80nacional.mp3"
+    ),
+    "rr.aac" to listOf(
+        "mp3" to "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_RENASCENCA.mp3"
+    ),
+    "observador.mp3" to listOf(
+        "aac" to "https://playerservices.streamtheworld.com/api/livestream-redirect/OBSERVADORAAC.aac"
+    ),
+    "smoothj.aac" to listOf(
+        "mp3" to "https://stream-icy.bauermedia.pt/smojazz.mp3"
+    ),
+    "cidade.aac" to listOf(
+        "mp3" to "https://stream-icy.bauermedia.pt/cidade.mp3"
+    ),
+    "mega.aac" to listOf(
+        "mp3" to "https://playerservices.streamtheworld.com/api/livestream-redirect/MEGA_HITS.mp3"
+    )
+).mapValues { (path, formats) ->
+    val preferred = stations.single { it.path == path }
+    formats.map { (format, source) ->
+        preferred.copy(path = "${path.substringBeforeLast('.')}-alternative.$format", source = source)
+    }
+}
+
+fun stationFormats(station: Station): List<Station> = listOf(station) + alternativeStreams[station.path].orEmpty()
+fun allStreams(): List<Station> = stations + alternativeStreams.values.flatten()
 
 fun entries(group: String) = stations.indices.filter {
     val st = stations[it]
@@ -136,16 +229,29 @@ private fun frameStart(data: ByteArray, mime: String): Int {
     fun u(i: Int) = data[i].toInt() and 255
     val isAac = mime == "audio/aac"
     val rates = intArrayOf(44100, 48000, 32000)
-    val bitrate = intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+    val mpeg1Bitrates = intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+    val mpeg2Bitrates = intArrayOf(0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)
     fun size(i: Int): Int {
         if (i + 7 > data.size || u(i) != 255) return 0
         if (isAac) {
             if (u(i + 1) and 246 != 240) return 0
             return ((u(i + 3) and 3) shl 11) + (u(i + 4) shl 3) + (u(i + 5) shr 5)
         }
-        if (u(i + 1) and 254 != 250) return 0
-        val rate = rates.getOrNull((u(i + 2) shr 2) and 3) ?: return 0
-        return 144000 * bitrate[u(i + 2) shr 4] / rate + ((u(i + 2) shr 1) and 1)
+        val header = u(i + 1)
+        if (header and 0xe6 != 0xe2) return 0 // MPEG audio, Layer III
+        val version = (header shr 3) and 3
+        if (version == 1) return 0 // Reserved MPEG version
+        val baseRate = rates.getOrNull((u(i + 2) shr 2) and 3) ?: return 0
+        val rate = when (version) {
+            3 -> baseRate
+            2 -> baseRate / 2
+            else -> baseRate / 4
+        }
+        val bitrateIndex = u(i + 2) shr 4
+        val bitrate = if (version == 3) mpeg1Bitrates[bitrateIndex] else mpeg2Bitrates[bitrateIndex]
+        if (bitrate == 0) return 0
+        val coefficient = if (version == 3) 144000 else 72000
+        return coefficient * bitrate / rate + ((u(i + 2) shr 1) and 1)
     }
     for (i in 0 until data.size - 7) {
         val n = size(i)

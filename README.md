@@ -8,7 +8,9 @@ Escolhe **Portugal › Sesimbra FM › Ouvir no Pioneer**. No comando, procura *
 
 ## Escolher uma rádio
 
-A app abre na Mellow Mix FLAC e memoriza a última estação escolhida. Toca em **Favoritas** ou **Portugal**, escolhe uma rádio e toca em **Ouvir no Pioneer**. O formato apresentado junto do nome é informativo. Há apenas uma fonte por estação. Se uma fonte FLAC estiver indisponível, a app não troca para uma emissão com perdas. A seleção de uma estação no telemóvel não muda o som até tocares em Ouvir.
+A app abre na Mellow Mix FLAC e memoriza a última estação escolhida. Toca em **Favoritas** ou **Portugal**, escolhe uma rádio e toca em **Ouvir no Pioneer**. O botão de formato permite escolher outra fonte quando existe uma alternativa configurada; a opção preferida é selecionada por defeito. Há 24 rádios com escolha de formato (32 fontes alternativas). Os quatro canais da Radio Paradise, The Cheese e as três rádios Naim têm FLAC, AAC e MP3. A JB Radio 2 tem FLAC e AAC, mas ambos os endereços devolveram HTTP 503 na última verificação fornecida. Não há mudança automática para um formato com perdas. A seleção de uma estação ou formato não muda o som até tocares em Ouvir. A lista MUSIC SERVER continua a apresentar uma entrada por estação, com o formato preferido.
+
+Para ouvir no próprio telefone, escolhe **Ouvir no telemóvel**. A reprodução pode continuar com o ecrã bloqueado e pode ser pausada pelos controlos de multimédia do Android ou parada com **Parar no telemóvel**. Utiliza a mesma fonte da estação escolhida e não precisa de ligação ao Pioneer. A partilha para o Pioneer tem um controlo de paragem separado.
 
 **Favoritas** contém os quatro canais da Radio Paradise, JB Radio 2, The Cheese, BBC Radio 6 Music, Smooth FM, Naim Jazz, Naim Radio, Naim Classical e Rádio Bossa Nova Hits. O endereço da antiga Eclectic Mix identifica a emissão como Global Mix. Para Bossa Nova Hits usei Bossa Nova Brazil, uma correspondência provável que o ouvinte deve confirmar. A Chill Out Zone original e a McIntosh Music aparecem no fim da lista como encerradas. Não são enviadas ao leitor.
 
@@ -30,7 +32,7 @@ A app abre na Mellow Mix FLAC e memoriza a última estação escolhida. Toca em 
 
 A app memoriza a última seleção feita no telemóvel. Para a enviar, toca em **Ouvir no Pioneer**. O catálogo do comando mantém a ordem fixa, com a Mellow Mix FLAC em primeiro lugar. O modo direto procura um único leitor Pioneer N-30 via SSDP com AVTransport. Se o modelo não for reconhecido ou o leitor não aceitar o pedido, usa o comando. A app não liga o amplificador, não muda o volume e não confirma o som das colunas. «A enviar» significa que um cliente está a receber dados.
 
-O servidor UPnP expõe apenas um catálogo fixo e o áudio na sub-rede Wi-Fi, sem autenticação. Usa-o apenas em casa. As fontes são HTTPS, com três exceções que podem transmitir sem encriptação. A Rádio Observador e a Sesimbra FM usam HTTP e a Naim Classical pode redirecionar para HTTP no próprio servidor. O controlo local e a transferência para o leitor usam HTTP, como no servidor anterior. A app não lê ficheiros pessoais, não pede credenciais e não contém publicidade ou telemetria.
+O servidor UPnP expõe apenas um catálogo fixo e o áudio na sub-rede Wi-Fi, sem autenticação. Usa-o apenas em casa. As fontes são HTTPS, exceto a Sesimbra FM e as três emissões da Naim Classical, que podem transmitir por HTTP no próprio servidor. A Rádio Observador usa agora uma fonte HTTPS. O controlo local e a transferência para o leitor usam HTTP, como no servidor anterior. A app não lê ficheiros pessoais, não pede credenciais e não contém publicidade ou telemetria.
 
 O serviço em primeiro plano usa a rede e mantém o processador disponível durante a sessão. O sistema pode interrompê-lo. A app não usa o DNS do YTuner, o menu INTERNET RADIO ou os antigos Favorites. As estações foram configuradas a partir de fotografias do visor. O áudio conserva o formato da fonte. Para a BBC e as estações da RTP, o programa retira os segmentos AAC das listas HLS sem voltar a comprimir o áudio. No caso de Ogg-FLAC, a app retira o contentor Ogg sem voltar a comprimir o áudio.
 
@@ -61,7 +63,7 @@ O teste usa a interface de loopback, um servidor HTTP e um recetor AVTransport s
 
 Em dezembro de 2026 foi possível descodificar amostras das 29 fontes após passagem pelas rotinas Kotlin. Para as nove emissões FLAC comparou-se ainda o áudio PCM da fonte e o da saída, com resultados idênticos nas amostras. Estes testes não asseguram a disponibilidade futura, a compatibilidade de cada formato no N-30 ou a estabilidade em segundo plano no Pixel.
 
-As fontes estão na lista stations em Audio.kt. O código de leitura de segmentos da BBC e da RTP está em Streams.kt. Não é um leitor HLS genérico. Se a rádio trocar o endereço ou o formato, atualiza a fonte e testa novamente.
+As fontes preferidas estão na lista `stations` em `Audio.kt`, e as restantes em `alternativeStreams`. Os endereços adicionais provêm do ficheiro `RadioDoPai-streams.json` fornecido pelo Francisco, com verificação datada de 20 de dezembro de 2026. A descodificação das amostras indicada no ficheiro ainda não foi repetida nesta app ou testada nos dois equipamentos. O código de leitura de segmentos da BBC e da RTP está em Streams.kt. Não é um leitor HLS genérico. Se a rádio trocar o endereço ou o formato, atualiza a fonte e testa novamente.
 
 ## Referências para a identificação dos favoritos
 

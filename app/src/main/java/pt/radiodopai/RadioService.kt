@@ -159,7 +159,8 @@ class RadioService : Service() {
         }
         val ticket = generation.incrementAndGet()
         val mode = intent.action
-        val st = stations.getOrElse(intent.getIntExtra("index", 0)) { stations.first() }
+        val canonical = stations.getOrElse(intent.getIntExtra("index", 0)) { stations.first() }
+        val st = stationFormats(canonical).find { it.path == intent.getStringExtra("formatPath") } ?: canonical
         worker.submit {
             val service = srv ?: return@submit
             if (ticket != generation.get()) return@submit

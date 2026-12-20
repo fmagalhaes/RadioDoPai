@@ -2,7 +2,6 @@
 
 package pt.radiodopai
 
-import org.w3c.dom.Element
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.EOFException
@@ -29,6 +28,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 
 const val deviceType = "urn:schemas-upnp-org:device:MediaServer:1"
 const val rendererType = "urn:schemas-upnp-org:device:MediaRenderer:1"
@@ -68,7 +68,14 @@ class Catalog(val base: String, val testLength: Int) {
         }</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><upnp:artist>Radio do Pai</upnp:artist><res protocolInfo="http-get:*:${st.mime}:*"$attr>$base/${st.path}</res></item>"""
     }
 
-    fun meta(st: Station) = didlStart + itemList[stations.indexOf(st)] + "</DIDL-Lite>"
+    fun meta(st: Station): String {
+        val index = stations.indexOf(st)
+        if (index >= 0) return didlStart + itemList[index] + "</DIDL-Lite>"
+        require(st in allStreams())
+        return didlStart + """<item id="${st.path}" parentID="0" restricted="1"><dc:title>${esc(st.label)}</dc:title>""" +
+            """<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="http-get:*:${st.mime}:*">""" +
+            "$base/${st.path}</res></item></DIDL-Lite>"
+    }
     fun soap(kind: String, data: ByteArray): String {
         val root = xml(data)
         val body = root.getElementsByTagNameNS(env, "Body").item(0).childNodes
@@ -103,7 +110,7 @@ class Catalog(val base: String, val testLength: Int) {
             "GetCurrentConnectionIDs" -> "<ConnectionIDs>0</ConnectionIDs>"
             "GetCurrentConnectionInfo" ->
                 "<RcsID>-1</RcsID><AVTransportID>-1</AVTransportID><ProtocolInfo/><PeerConnectionManager/>" +
-                        "<PeerConnectionID>-1</PeerConnectionID><Direction>Output</Direction><Status>OK</Status>"
+                    "<PeerConnectionID>-1</PeerConnectionID><Direction>Output</Direction><Status>OK</Status>"
 
             else -> throw IOException()
         }
@@ -271,7 +278,7 @@ class MediaServer(
         if (verb == "SUBSCRIBE" || verb == "UNSUBSCRIBE") return fail("412 Precondition Failed")
         if (verb != "GET" && verb != "HEAD") return fail("405 Method Not Allowed")
         pages[path]?.let { return doc(it.replace("@BASE@", catalog.base).replace("@UDN@", udn)) }
-        val station = stations.find { "/" + it.path == path } ?: return fail("404 Not Found")
+        val station = allStreams().find { "/" + it.path == path } ?: return fail("404 Not Found")
         val dlna = "transferMode.dlna.org: Streaming\r\n"
         if (station.source.isEmpty()) {
             val range = Regex("bytes=(\\d+)-(\\d*)").matchEntire(headers["range"].orEmpty())

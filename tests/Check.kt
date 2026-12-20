@@ -14,6 +14,45 @@ fun main(args:Array<String>){
     check(entries(PT).single { stations[it].name=="Sesimbra FM" }==28)
     check(stations[28].mime=="audio/mpeg" && stations[28].path=="sesimbra.mp3")
     check(stations.count{it.format=="FLAC" && !it.isLocal}==9)
+    val jb = stations.single { it.path == "jb.flac" }
+    val jbFormats = stationFormats(jb)
+    check(jbFormats.map { it.format } == listOf("FLAC", "AAC"))
+    check(jbFormats[1].source == "https://mediacp.jb-radio.net:8001/aac")
+    check(allStreams().map { it.path }.distinct().size == allStreams().size)
+    check(alternativeStreams.size == 24 && allStreams().size == 62)
+    check(stations.all { st -> stationFormats(st).first() == st && stationFormats(st).map { it.format }.distinct().size == stationFormats(st).size })
+    check(stationFormats(stations.first()).map { it.format } == listOf("FLAC", "AAC", "MP3"))
+    check(stationFormats(stations.first()).map { it.source } == listOf(
+        "https://stream.radioparadise.com/mellow-flac",
+        "https://stream.radioparadise.com/mellow-320",
+        "https://stream.radioparadise.com/mellow-192"
+    ))
+    check(stations.single { it.path == "observador.mp3" }.source == "https://playerservices.streamtheworld.com/api/livestream-redirect/OBSERVADOR.mp3")
+    val classical = stationFormats(stations.single { it.path == "classical.flac" })
+    check(classical.map { classicalHttpSource(it.source) } == listOf(
+        "http://mscp3.live-streams.nl:8250/class-flac.flac", "http://mscp3.live-streams.nl:8250/class-high.aac", "http://mscp3.live-streams.nl:8250/class-low.mp3"
+    ))
+    check(classicalHttpSource("https://mscp3.live-streams.nl:8252/other.mp3") == null)
+    // MPEG-2 Layer III, 22.05 kHz, 64 kbps: a frame is 208 bytes without padding.
+    val mp3Frame = ByteArray(208).apply { byteArrayOf(0xff.toByte(), 0xf3.toByte(), 0x80.toByte(), 0).copyInto(this) }
+    val mp3Frames = ByteArray(mp3Frame.size * 42).apply { repeat(42) { mp3Frame.copyInto(this, it * mp3Frame.size) } }
+    val aligned = ByteArrayOutputStream()
+    relay((ByteArray(11) + mp3Frames).inputStream(), "audio/mpeg") { bytes, size -> aligned.write(bytes, 0, size) }
+    check(aligned.toByteArray().contentEquals(mp3Frames))
+    val catalog = Catalog("http://127.0.0.1:1234", test.size)
+    val browse = envelope(service(cd), "Browse", "<ObjectID>0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><StartingIndex>0</StartingIndex><RequestedCount>0</RequestedCount>")
+    val catalogReply = xml(catalog.soap(cd, browse.toByteArray()).toByteArray())
+    check(catalogReply.value("TotalMatches") == "30")
+    val catalogItems = xml(catalogReply.value("Result").toByteArray()).getElementsByTagNameNS("*", "item")
+    check((0 until catalogItems.length).map { (catalogItems.item(it) as org.w3c.dom.Element).getAttribute("id") } == stations.map { it.path })
+    for (stream in alternativeStreams.values.flatten()) {
+        val meta = xml(catalog.meta(stream).toByteArray())
+        val resource = meta.getElementsByTagNameNS("*", "res").item(0) as org.w3c.dom.Element
+        check(resource.textContent == "${catalog.base}/${stream.path}")
+        check(resource.getAttribute("protocolInfo") == "http-get:*:${stream.mime}:*")
+    }
+    val alternative = xml(Catalog("http://127.0.0.1:1234", test.size).meta(jbFormats[1]).toByteArray())
+    check(alternative.value("res") == "http://127.0.0.1:1234/jb-alternative.aac")
     check(stations.map{it.path}.distinct().size==stations.size)
     check(previousStation(7)=="rock.flac" && previousStation(9)=="global.flac")
     val playlist="#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:111\n#EXTINF:4,\none.aac\n#EXTINF:4,\ntwo.aac"

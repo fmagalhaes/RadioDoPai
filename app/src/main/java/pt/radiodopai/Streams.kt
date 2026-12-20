@@ -85,6 +85,13 @@ private fun InputStream.limited(max: Int): ByteArray {
     return result.toByteArray()
 }
 
+fun classicalHttpSource(source: String): String? = when (source) {
+    "https://mscp3.live-streams.nl:8252/class-flac.flac",
+    "https://mscp3.live-streams.nl:8252/class-high.aac",
+    "https://mscp3.live-streams.nl:8252/class-low.mp3" -> source.replace("https://mscp3.live-streams.nl:8252/", "http://mscp3.live-streams.nl:8250/")
+    else -> null
+}
+
 class Feed(private val connections: MutableSet<HttpURLConnection>, private val active: () -> Boolean) {
     private fun <T> read(url: URL, hls: Boolean = false, task: (InputStream) -> T): T {
         var current = url
@@ -102,8 +109,7 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                 c.setRequestProperty("User-Agent", "RadioDoPai-Android/0.3")
                 if (c.responseCode in listOf(301, 302, 303, 307, 308)) {
                     val next = URL(current, requireNotNull(c.getHeaderField("Location")))
-                    val classical = url.host == "mscp3.live-streams.nl" && url.path == "/class-flac.flac" &&
-                            next.toExternalForm() == "http://mscp3.live-streams.nl:8250/class-flac.flac"
+                    val classical = next.toExternalForm() == classicalHttpSource(url.toExternalForm())
                     val stw = url.host == "playerservices.streamtheworld.com" && next.host.endsWith(".live.streamtheworld.com")
                     require(next.userInfo == null && (classical || (next.protocol == "https" && (next.host == url.host || stw))))
                     current = next
@@ -130,7 +136,7 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
     }
 
     fun transmit(st: Station, send: (ByteArray, Int) -> Unit) {
-        require(st in stations && !st.isLocal)
+        require(st in allStreams() && !st.isLocal)
         val url = URL(st.source)
         if (!st.isHls) {
             read(url) { relay(it, st.mime, send) }

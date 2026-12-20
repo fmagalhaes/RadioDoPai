@@ -24,7 +24,7 @@ A app atual usa UPnP e MUSIC SERVER. O YTuner era uma experiência distinta com 
 
 ## Preferências e estações
 
-- Cada estação tem uma única entrada de áudio. Usar FLAC se disponível. Usar AAC ou MP3 quando não houver uma emissão FLAC confirmada. Não recomprimir FLAC, não escolher uma emissão com perdas só porque uma ligação FLAC falhou e não apresentar seletor de formatos.
+- Cada estação mantém uma entrada na lista MUSIC SERVER. A app permite escolher explicitamente outro formato quando existe uma fonte alternativa identificada; a opção preferida é a predefinida. Não recomprimir FLAC nem mudar automaticamente para um formato com perdas. O ficheiro `RadioDoPai-streams.json` fornecido pelo Francisco (20 de dezembro de 2026) identifica 32 fontes alternativas para 24 das 29 rádios. O ficheiro regista amostras descodificadas, exceto as duas opções da JB Radio 2, que devolveram HTTP 503 (o FLAC tinha funcionado anteriormente). Nenhuma destas novas fontes foi validada no Pixel ou Pioneer com a app. Os formatos e identificadores preferidos foram preservados, incluindo MP3 na Rádio Observador, agora com a fonte HTTPS fornecida (não há bitrate comparativo para escolher entre MP3 e AAC).
 - Os favoritos da app foram reconstruídos a partir de quatro fotografias do visor. A app não sincroniza nem apaga os Favorites do menu INTERNET RADIO.
 - Nove favoritos em FLAC. Radio Paradise Mellow, Main, Global e Rock, JB Radio 2, The Cheese 88.4 FM, Naim Jazz, Naim Radio e Naim Classical. Não presumir que todos têm a mesma resolução. Nas amostras, a JB Radio 2 indicou 24 bits e a The Cheese 48 kHz.
 - Outros favoritos ativos. BBC Radio 6 Music, Smooth FM 103.0 e Rádio Bossa Nova Hits. O endereço da Eclectic Mix identifica-se hoje como Global Mix. Bossa Nova Brazil é uma correspondência provável para Rádio Bossa Nova Hits, por confirmar com o pai.
@@ -46,9 +46,11 @@ O módulo app usa Kotlin, pacote pt.radiodopai e Android Views programáticas. O
 | Player.kt | Descoberta do N-30 e controlo AVTransport por SetAVTransportURI e Play. |
 | tests/Check.kt | Teste autónomo de JVM. Não é uma tarefa de testes Android do Gradle. |
 
-O servidor só deve funcionar na rede doméstica enquanto a sessão estiver ativa. Aceita pedidos locais sem autenticação para rotas definidas. O controlo local usa HTTP. A Sesimbra FM e a Rádio Observador usam HTTP e a Naim Classical pode redirecionar para HTTP. Evitar transformar o servidor num proxy de URLs arbitrários.
+O servidor só deve funcionar na rede doméstica enquanto a sessão estiver ativa. Aceita pedidos locais sem autenticação para rotas definidas. O controlo local usa HTTP. A Sesimbra FM usa HTTP. A Naim Classical pode redirecionar os três formatos para HTTP no mesmo servidor, porta 8250. A app admite apenas os três destinos correspondentes no servidor UPnP e usa esses endereços HTTP conhecidos na reprodução local. O alinhamento de MP3 suporta MPEG-1, MPEG-2 e MPEG-2.5 Layer III, necessário para as fontes de 22,05 kHz identificadas no catálogo. Evitar transformar o servidor num proxy de URLs arbitrários.
 
 ## Próxima validação útil
+
+A app inclui também reprodução no próprio telemóvel com Media3 e a fonte de cada estação, sem alternativa automática com perdas. A reprodução local e a partilha UPnP têm controlos de paragem separados. A reprodução local, as fontes HLS/FLAC e o funcionamento com o ecrã bloqueado ainda precisam de validação no Pixel físico.
 
 1. Verificar a versão aberta e preservar eventuais alterações locais. Executar no Windows `gradlew.bat :app:assembleDebug` e, se possível, `gradlew.bat :app:lintDebug`. As instruções do teste JVM estão no README. A compilação local do Android Studio pode usar outra assinatura. Evitar perder a instalação atual sem necessidade.
 2. No Pixel, ligar ao Wi-Fi de casa, permitir notificações se desejado e testar com volume baixo. Começar pelo teste local de 9 segundos. Confirmar que o N-30 aparece, que a app envia áudio e que este se ouve nas colunas.
