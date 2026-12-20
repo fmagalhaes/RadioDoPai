@@ -2,6 +2,8 @@
 
 Versão 0.3 para Android 8 ou posterior. Liga o telefone ao Wi-Fi doméstico com IPv4 privado, na mesma rede do Pioneer. A app não precisa de Termux, computador, YTuner ou Raspberry Pi.
 
+A interface segue o tema claro ou escuro do telemóvel. A partir do Android 12, acompanha também as cores Material You escolhidas nas definições do sistema. Nos equipamentos com Android 13 ou posterior, o ícone pode acompanhar as cores do tema quando os ícones temáticos estão ativos.
+
 ## Sesimbra FM
 
 Escolhe **Portugal › Sesimbra FM › Ouvir no Pioneer**. No comando, procura **29 Sesimbra FM MP3** no Music Server. A emissão testada tem 128 kbps, 44,1 kHz e dois canais. Não foi identificada uma fonte FLAC.
@@ -41,6 +43,8 @@ O serviço em primeiro plano usa a rede e mantém o processador disponível dura
 Abre a pasta que contém settings.gradle.kts no Android Studio com JDK 17 e SDK 35. Usa Gradle 8.11.1, Android Gradle Plugin 8.9.2 e Kotlin 2.1.21. O projeto não requer chaves de API. Em Windows executa gradlew.bat :app:assembleDebug. A versão 0.3 pode ser instalada sobre as versões 0.1 e 0.2 se tiveres usado os APK distribuídos nesta conversa. O resultado de uma compilação local fica em app/build/outputs/apk/debug/app-debug.apk. O APK de ensaio fornecido em separado foi montado com o compilador Kotlin e as ferramentas Android de linha de comandos. A chave de teste não faz parte deste arquivo. Para instalar uma compilação com outra assinatura é preciso remover a anterior.
 
 ## Validação do núcleo em computador
+
+O ecrã usa Jetpack Compose e Material 3. Para executar os testes da interface num emulador Android, usa `./gradlew :app:connectedDebugAndroidTest` com o emulador ligado. O teste utiliza ações de reprodução simuladas para verificar a seleção explícita de estação e formato, a partilha pelo Music Server, o teste local e os controlos de paragem.
 
 Para verificar o estilo Kotlin do módulo Android, executa `./gradlew :app:ktlintCheck` (no Windows, `gradlew.bat :app:ktlintCheck`). A configuração está em `.editorconfig`. O programa autónomo em `tests/Check.kt` não pertence ao módulo Android e não é verificado por esta tarefa. Para formatar o módulo, existe `./gradlew :app:ktlintFormat`; revê as alterações antes de as guardar.
 

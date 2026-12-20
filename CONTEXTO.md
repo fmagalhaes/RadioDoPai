@@ -19,6 +19,8 @@ A solução Android procura dispensar um Raspberry Pi, portátil, Termux, root e
 | YTuner e FFmpeg no portátil | A Mellow Mix FLAC descodificada para LPCM de 16 bits e 44,1 kHz tocou pelo menu INTERNET RADIO. O utilizador confirmou os favoritos e o teste de utilização diária. | O favorito dependia daquele servidor e do seu endereço. |
 | Kotlin em computador | Catálogo, teste local, HTTP, SOAP e pedidos AVTransport para leitor simulado. Amostras das emissões passaram pelas rotinas de áudio. | Não prova descoberta multicast nem reprodução no equipamento real. |
 | APK Android | Compilado e assinado com ferramentas de linha de comandos. | Ainda não houve confirmação de instalação ou reprodução do APK no Pixel 7a com o N-30. |
+| Interface Compose (emulador Pixel 7, Android 14) | A versão anterior e a versão Compose foram instaladas e comparadas visualmente. O teste instrumentado passou para seleção explícita de estação e formato, ações de reprodução e paragem, Music Server e teste local. | O teste usa ações simuladas. A utilização no Pixel 7a físico e a reprodução no N-30 continuam por validar. |
+| Material You (emulador Pixel 7, Android 14) | Comparação visual dos modos claro e escuro com cores dinâmicas. Os três testes de interface passaram em ambos os modos, incluindo as cores do sistema e as paletas de reserva. | A reprodução continua simulada nos testes de interface. O ícone temático e a utilização no Pixel 7a físico ainda não foram validados. |
 
 A app atual usa UPnP e MUSIC SERVER. O YTuner era uma experiência distinta com DNS e HTTP nas portas 53 e 80. Não se adotou essa configuração para um telemóvel pessoal que sai de casa. Se o N-30 ainda apontar para o portátil, repor o DHCP em On, como estava originalmente. Os IP da sessão de teste eram temporários. Não os gravar no código.
 
@@ -34,11 +36,13 @@ A app atual usa UPnP e MUSIC SERVER. O YTuner era uma experiência distinta com 
 
 ## Onde mexer
 
-O módulo app usa Kotlin, pacote pt.radiodopai e Android Views programáticas. O código está em app/src/main/java/pt/radiodopai.
+O módulo app usa Kotlin, pacote pt.radiodopai, Jetpack Compose e Material 3. O código está em app/src/main/java/pt/radiodopai. O tema Material You segue as cores do sistema a partir do Android 12 e o modo claro ou escuro definido no telefone. Em versões anteriores, usa paletas inspiradas nas cores da interface original. O ícone adaptável disponibiliza a variante monocromática para os ícones temáticos do Android 13 ou posterior. O ecrã apresenta a estação e o formato selecionados, o estado da partilha e os controlos independentes de reprodução no Pioneer e no telemóvel. A escolha de estação ou formato continua a exigir um toque em Ouvir para iniciar a reprodução.
 
 | Ficheiro | Responsabilidade |
 |---|---|
-| MainActivity.kt | Interface, seleção, preferências e arranque pelo utilizador. A chave lastPath evita que uma reordenação mude a estação guardada. |
+| MainActivity.kt | Estado da interface, seleção, preferências, permissões e controlo dos serviços de reprodução. A chave lastPath evita que uma reordenação mude a estação guardada. |
+| RadioScreen.kt | Ecrã e diálogos de seleção em Compose e Material 3, com pré-visualizações no Android Studio. |
+| RadioTheme.kt | Cores dinâmicas Material You e paletas de reserva nos modos claro e escuro. |
 | RadioService.kt | Serviço em primeiro plano connectedDevice, notificação, gestão de Wi-Fi e bloqueios, fim após 15 minutos sem transmissão. |
 | Audio.kt | Catálogo, grupos, alinhamento de tramas e remoção do contentor Ogg para entregar FLAC nativo sem recodificação. |
 | Streams.kt | Acesso às fontes e extração de AAC dos segmentos HLS da RTP e BBC. |
