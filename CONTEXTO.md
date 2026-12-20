@@ -1,0 +1,59 @@
+# Rádio do Pai · contexto para continuar o desenvolvimento
+
+Documento de passagem de contexto da versão 0.3, de 20 de dezembro de 2026. A versão efetiva do projeto aberto pode ser anterior ou já conter alterações do Francisco.
+
+## O que interessa ao utilizador
+
+O Francisco desenvolve para Android em Kotlin. A app é para o pai, que usa um Google Pixel 7a pessoal. A versão exata do Android ainda não foi confirmada. O leitor é um Pioneer N-30 original, ligado por Ethernet ao router da NOWO. O Pixel usa o Wi-Fi da mesma rede doméstica.
+
+O objetivo é ligar a aparelhagem, abrir a app e tocar em **Ouvir no Pioneer**. A primeira escolha é **Radio Paradise Mellow Mix FLAC**. Depois a app recorda a última estação escolhida no telemóvel. O pai deve poder bloquear o ecrã, continuar a usar o telefone e parar a sessão sem procurar o comando. Se o controlo direto falhar, deve poder escolher a rádio no comando original.
+
+A solução Android procura dispensar um Raspberry Pi, portátil, Termux, root e alterações ao router. O telefone tem de permanecer ligado à rede durante a transmissão. O Pioneer recebe áudio por rede e não por Bluetooth. O DAC e o volume continuam do lado da aparelhagem.
+
+## O que já foi comprovado
+
+| Ensaio | Resultado | Limite da conclusão |
+|---|---|---|
+| Servidor UPnP em Python no Windows, com o Pioneer real | MUSIC SERVER reproduziu Mellow Mix FLAC. A fonte indicou 16 bits e 44,1 kHz. | É a referência para a solução Android. |
+| YTuner 1.2.6 em WSL 1 com o Pioneer real | INTERNET RADIO tocou MP3 e AAC. O FLAC direto falhou e o leitor avançou para AAC. | HTTP 200 não prova que o leitor descodificou áudio. |
+| YTuner e FFmpeg no portátil | A Mellow Mix FLAC descodificada para LPCM de 16 bits e 44,1 kHz tocou pelo menu INTERNET RADIO. O utilizador confirmou os favoritos e o teste de utilização diária. | O favorito dependia daquele servidor e do seu endereço. |
+| Kotlin em computador | Catálogo, teste local, HTTP, SOAP e pedidos AVTransport para leitor simulado. Amostras das emissões passaram pelas rotinas de áudio. | Não prova descoberta multicast nem reprodução no equipamento real. |
+| APK Android | Compilado e assinado com ferramentas de linha de comandos. | Ainda não houve confirmação de instalação ou reprodução do APK no Pixel 7a com o N-30. |
+
+A app atual usa UPnP e MUSIC SERVER. O YTuner era uma experiência distinta com DNS e HTTP nas portas 53 e 80. Não se adotou essa configuração para um telemóvel pessoal que sai de casa. Se o N-30 ainda apontar para o portátil, repor o DHCP em On, como estava originalmente. Os IP da sessão de teste eram temporários. Não os gravar no código.
+
+## Preferências e estações
+
+- Cada estação tem uma única entrada de áudio. Usar FLAC se disponível. Usar AAC ou MP3 quando não houver uma emissão FLAC confirmada. Não recomprimir FLAC, não escolher uma emissão com perdas só porque uma ligação FLAC falhou e não apresentar seletor de formatos.
+- Os favoritos da app foram reconstruídos a partir de quatro fotografias do visor. A app não sincroniza nem apaga os Favorites do menu INTERNET RADIO.
+- Nove favoritos em FLAC. Radio Paradise Mellow, Main, Global e Rock, JB Radio 2, The Cheese 88.4 FM, Naim Jazz, Naim Radio e Naim Classical. Não presumir que todos têm a mesma resolução. Nas amostras, a JB Radio 2 indicou 24 bits e a The Cheese 48 kHz.
+- Outros favoritos ativos. BBC Radio 6 Music, Smooth FM 103.0 e Rádio Bossa Nova Hits. O endereço da Eclectic Mix identifica-se hoje como Global Mix. Bossa Nova Brazil é uma correspondência provável para Rádio Bossa Nova Hits, por confirmar com o pai.
+- Chill Out Zone e McIntosh Music encerraram. A app apresenta-as como indisponíveis. Não trocar por homónimos sem identificar a diferença.
+- Na versão 0.3 há 12 favoritas ativas e 18 portuguesas. A Smooth FM pertence às duas secções. O leitor recebe 29 rádios distintas mais um teste local de 9 segundos. A lista completa está em Audio.kt.
+- A versão 0.2 ainda não tinha Sesimbra FM. Na 0.3 foi adicionada no final de Portugal, antes do teste local. O identificador é sesimbra.mp3 e a fonte é http://centova.radios.pt:9444/stream/1/ . O servidor identificou a estação como Sesimbra FM. A amostra era MP3 estéreo a 128 kbps e 44,1 kHz. Não se confirmou uma emissão em FLAC.
+
+## Onde mexer
+
+O módulo app usa Kotlin, pacote pt.radiodopai e Android Views programáticas. O código está em app/src/main/java/pt/radiodopai.
+
+| Ficheiro | Responsabilidade |
+|---|---|
+| MainActivity.kt | Interface, seleção, preferências e arranque pelo utilizador. A chave lastPath evita que uma reordenação mude a estação guardada. |
+| RadioService.kt | Serviço em primeiro plano connectedDevice, notificação, gestão de Wi-Fi e bloqueios, fim após 15 minutos sem transmissão. |
+| Audio.kt | Catálogo, grupos, alinhamento de tramas e remoção do contentor Ogg para entregar FLAC nativo sem recodificação. |
+| Streams.kt | Acesso às fontes e extração de AAC dos segmentos HLS da RTP e BBC. |
+| Upnp.kt | SSDP, servidor HTTP local, ContentDirectory e catálogo DIDL-Lite. |
+| Player.kt | Descoberta do N-30 e controlo AVTransport por SetAVTransportURI e Play. |
+| tests/Check.kt | Teste autónomo de JVM. Não é uma tarefa de testes Android do Gradle. |
+
+O servidor só deve funcionar na rede doméstica enquanto a sessão estiver ativa. Aceita pedidos locais sem autenticação para rotas definidas. O controlo local usa HTTP. A Sesimbra FM e a Rádio Observador usam HTTP e a Naim Classical pode redirecionar para HTTP. Evitar transformar o servidor num proxy de URLs arbitrários.
+
+## Próxima validação útil
+
+1. Verificar a versão aberta e preservar eventuais alterações locais. Executar no Windows `gradlew.bat :app:assembleDebug` e, se possível, `gradlew.bat :app:lintDebug`. As instruções do teste JVM estão no README. A compilação local do Android Studio pode usar outra assinatura. Evitar perder a instalação atual sem necessidade.
+2. No Pixel, ligar ao Wi-Fi de casa, permitir notificações se desejado e testar com volume baixo. Começar pelo teste local de 9 segundos. Confirmar que o N-30 aparece, que a app envia áudio e que este se ouve nas colunas.
+3. Testar Mellow Mix, Sesimbra FM, Antena 2 e BBC Radio 6 Music para cobrir FLAC, MP3 e duas variantes HLS. Confirmar também MUSIC SERVER › Radio do Pai Android com o comando.
+4. Deixar o ecrã bloqueado mais de 15 minutos com áudio ativo. Verificar troca de estação, Parar na notificação, perda de Wi-Fi e encerramento sem transmissão.
+5. Se o comando funcionar e o arranque direto falhar, verificar a descrição UPnP real do N-30, a identificação do modelo e as respostas SOAP. Se a lista não aparecer, investigar multicast e permissões da rede local na versão efetiva do Android. Se apenas uma estação falhar, verificar o URL, os redirecionamentos e o formato recebido.
+
+A mensagem «A enviar» significa que o servidor enviou dados. Não é confirmação de som nas colunas. Logótipos, capas e metadados em direto foram ideias discutidas e ainda não fazem parte do âmbito confirmado.

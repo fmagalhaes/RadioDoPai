@@ -1,0 +1,31 @@
+# Gradle and Kotlin caches and build outputs
+.gradle/
+.kotlin/
+**/build/
+
+# Android Studio and local SDK configuration
+.idea/
+*.iml
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+
+# Generated Android packages and signing material
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+
+# Local test outputs documented in README.md
+/teste.ogg
+/teste.jar
+/saida.flac
+/direto.flac
+/original.pcm
+/saida.pcm
+
+# Operating system files
+.DS_Store
+Thumbs.db
