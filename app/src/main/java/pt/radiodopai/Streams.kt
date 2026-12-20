@@ -1,152 +1,168 @@
 package pt.radiodopai
 
-import java.io.*
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
 
 // HLS is only used for the fixed, public RTP and BBC playlists. Accept relative
 // segments from the same origin. Keep the AAC frames unchanged.
-data class Part(val id:Long, val url:URL)
-fun parseList(base:URL, text:String):List<Part> {
+data class Part(val id: Long, val url: URL)
+
+fun parseList(base: URL, text: String): List<Part> {
     require(text.startsWith("#EXTM3U") && !text.contains("#EXT-X-KEY:"))
-    val lines=text.lines().map{it.trim()}
-    val first=lines.first{it.startsWith("#EXT-X-MEDIA-SEQUENCE:")}.substringAfter(':').toLong()
-    return lines.filter{it.isNotBlank() && !it.startsWith('#')}.mapIndexed { i,line->
-        val link=URL(base,line)
-        require(link.protocol=="https" && link.host==base.host && link.port==base.port && link.userInfo==null)
+    val lines = text.lines().map { it.trim() }
+    val first = lines.first { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") }.substringAfter(':').toLong()
+    return lines.filter { it.isNotBlank() && !it.startsWith('#') }.mapIndexed { i, line ->
+        val link = URL(base, line)
+        require(link.protocol == "https" && link.host == base.host && link.port == base.port && link.userInfo == null)
         require(link.path.endsWith(".ts") || link.path.endsWith(".aac"))
-        Part(first+i,link)
-    }.also{require(it.isNotEmpty())}
+        Part(first + i, link)
+    }.also { require(it.isNotEmpty()) }
 }
-private fun ByteArray.u(i:Int)=this[i].toInt() and 255
-private fun fromTransport(bytes:ByteArray):ByteArray {
-    val result=ByteArrayOutputStream()
-    var pid=-1
-    var remaining=0
-    require(bytes.size%188==0)
+
+private fun ByteArray.u(i: Int) = this[i].toInt() and 255
+private fun fromTransport(bytes: ByteArray): ByteArray {
+    val result = ByteArrayOutputStream()
+    var pid = -1
+    var remaining = 0
+    require(bytes.size % 188 == 0)
     for (off in bytes.indices step 188) {
-        require(bytes.u(off)==0x47 && bytes.u(off+1) and 128==0)
-        val current=((bytes.u(off+1) and 31) shl 8) or bytes.u(off+2)
-        val flags=bytes.u(off+3)
-        if(flags and 16==0)continue
-        val end=off+188
-        var start=off+4
-        if(flags and 32!=0)start+=1+bytes.u(start)
-        if(start>=end)continue
-        if(bytes.u(off+1) and 64!=0) {
-            if(start+9>end || bytes.u(start)!=0 || bytes.u(start+1)!=0 || bytes.u(start+2)!=1 ||
-                bytes.u(start+3) !in 0xc0..0xdf)continue
-            if(pid!=-1 && current!=pid)continue
-            pid=current
-            val size=bytes.u(start+4)*256+bytes.u(start+5)
-            val h=bytes.u(start+8)
-            remaining=if(size==0)Int.MAX_VALUE else size-3-h
-            start+=9+h
+        require(bytes.u(off) == 0x47 && bytes.u(off + 1) and 128 == 0)
+        val current = ((bytes.u(off + 1) and 31) shl 8) or bytes.u(off + 2)
+        val flags = bytes.u(off + 3)
+        if (flags and 16 == 0) continue
+        val end = off + 188
+        var start = off + 4
+        if (flags and 32 != 0) start += 1 + bytes.u(start)
+        if (start >= end) continue
+        if (bytes.u(off + 1) and 64 != 0) {
+            if (start + 9 > end || bytes.u(start) != 0 || bytes.u(start + 1) != 0 || bytes.u(start + 2) != 1 ||
+                bytes.u(start + 3) !in 0xc0..0xdf
+            ) {
+                continue
+            }
+            if (pid != -1 && current != pid) continue
+            pid = current
+            val size = bytes.u(start + 4) * 256 + bytes.u(start + 5)
+            val h = bytes.u(start + 8)
+            remaining = if (size == 0) Int.MAX_VALUE else size - 3 - h
+            start += 9 + h
         }
-        if(pid!=current || remaining<=0)continue
-        val n=minOf(end-start,remaining)
-        require(n>=0)
-        result.write(bytes,start,n)
-        remaining-=n
-    }
-    return result.toByteArray()
-}
-fun extractAac(segment:ByteArray):ByteArray {
-    val aac=if(segment.u(0)==0x47)fromTransport(segment) else segment
-    var offset=0
-    while(offset+10<=aac.size && String(aac,offset,3,Charsets.US_ASCII)=="ID3") {
-        var length=0
-        for(i in 6..9)length=length*128+(aac.u(offset+i) and 127)
-        offset+=length+10
-    }
-    require(offset+7<=aac.size && aac.u(offset)==255 && aac.u(offset+1) and 246==240)
-    return aac.copyOfRange(offset,aac.size)
-}
-
-private fun InputStream.limited(max:Int):ByteArray {
-    val result=ByteArrayOutputStream()
-    val b=ByteArray(8192)
-    while(true){
-        val n=read(b)
-        if(n<0)break
-        require(result.size()+n<=max)
-        result.write(b,0,n)
+        if (pid != current || remaining <= 0) continue
+        val n = minOf(end - start, remaining)
+        require(n >= 0)
+        result.write(bytes, start, n)
+        remaining -= n
     }
     return result.toByteArray()
 }
 
-class Feed(private val connections:MutableSet<HttpURLConnection>,private val active:()->Boolean) {
-    private fun <T> read(url:URL, hls:Boolean=false, task:(InputStream)->T):T {
-        var current=url
+fun extractAac(segment: ByteArray): ByteArray {
+    val aac = if (segment.u(0) == 0x47) fromTransport(segment) else segment
+    var offset = 0
+    while (offset + 10 <= aac.size && String(aac, offset, 3, Charsets.US_ASCII) == "ID3") {
+        var length = 0
+        for (i in 6..9) length = length * 128 + (aac.u(offset + i) and 127)
+        offset += length + 10
+    }
+    require(offset + 7 <= aac.size && aac.u(offset) == 255 && aac.u(offset + 1) and 246 == 240)
+    return aac.copyOfRange(offset, aac.size)
+}
+
+private fun InputStream.limited(max: Int): ByteArray {
+    val result = ByteArrayOutputStream()
+    val b = ByteArray(8192)
+    while (true) {
+        val n = read(b)
+        if (n < 0) break
+        require(result.size() + n <= max)
+        result.write(b, 0, n)
+    }
+    return result.toByteArray()
+}
+
+class Feed(private val connections: MutableSet<HttpURLConnection>, private val active: () -> Boolean) {
+    private fun <T> read(url: URL, hls: Boolean = false, task: (InputStream) -> T): T {
+        var current = url
         repeat(5) {
-            if(!active())throw InterruptedIOException()
-            val c=current.openConnection() as HttpURLConnection
+            if (!active()) throw InterruptedIOException()
+            val c = current.openConnection() as HttpURLConnection
             connections.add(c)
             try {
-                c.connectTimeout=8500
-                c.readTimeout=13000
-                c.instanceFollowRedirects=false
-                c.useCaches=false
-                c.setRequestProperty("Icy-MetaData","0")
-                c.setRequestProperty("Accept-Encoding","identity")
-                c.setRequestProperty("User-Agent","RadioDoPai-Android/0.3")
-                if(c.responseCode in listOf(301,302,303,307,308)){
-                    val next=URL(current,requireNotNull(c.getHeaderField("Location")))
-                    val classical=url.host=="mscp3.live-streams.nl" && url.path=="/class-flac.flac" &&
-                        next.toExternalForm()=="http://mscp3.live-streams.nl:8250/class-flac.flac"
-                    val stw=url.host=="playerservices.streamtheworld.com" && next.host.endsWith(".live.streamtheworld.com")
-                    require(next.userInfo==null && (classical || (next.protocol=="https" && (next.host==url.host || stw))))
-                    current=next
+                c.connectTimeout = 8500
+                c.readTimeout = 13000
+                c.instanceFollowRedirects = false
+                c.useCaches = false
+                c.setRequestProperty("Icy-MetaData", "0")
+                c.setRequestProperty("Accept-Encoding", "identity")
+                c.setRequestProperty("User-Agent", "RadioDoPai-Android/0.3")
+                if (c.responseCode in listOf(301, 302, 303, 307, 308)) {
+                    val next = URL(current, requireNotNull(c.getHeaderField("Location")))
+                    val classical = url.host == "mscp3.live-streams.nl" && url.path == "/class-flac.flac" &&
+                            next.toExternalForm() == "http://mscp3.live-streams.nl:8250/class-flac.flac"
+                    val stw = url.host == "playerservices.streamtheworld.com" && next.host.endsWith(".live.streamtheworld.com")
+                    require(next.userInfo == null && (classical || (next.protocol == "https" && (next.host == url.host || stw))))
+                    current = next
                 } else {
-                    require(c.responseCode==200 && c.getHeaderFieldInt("icy-metaint",0)==0)
-                    require(!c.contentType.orEmpty().startsWith("text/html",true))
-                    val raw=c.inputStream.buffered()
-                    val data=if(hls) {
+                    require(c.responseCode == 200 && c.getHeaderFieldInt("icy-metaint", 0) == 0)
+                    require(!c.contentType.orEmpty().startsWith("text/html", true))
+                    val raw = c.inputStream.buffered()
+                    val data = if (hls) {
                         raw.mark(3)
-                        val gzip=raw.read()==31 && raw.read()==139
+                        val gzip = raw.read() == 31 && raw.read() == 139
                         raw.reset()
-                        if(gzip)GZIPInputStream(raw) else raw
-                    } else raw
+                        if (gzip) GZIPInputStream(raw) else raw
+                    } else {
+                        raw
+                    }
                     return data.use(task)
                 }
-            }finally{connections.remove(c);c.disconnect()}
+            } finally {
+                connections.remove(c)
+                c.disconnect()
+            }
         }
         throw IOException("Demasiados redirecionamentos")
     }
-    fun transmit(st:Station,send:(ByteArray,Int)->Unit) {
+
+    fun transmit(st: Station, send: (ByteArray, Int) -> Unit) {
         require(st in stations && !st.isLocal)
-        val url=URL(st.source)
-        if(!st.isHls){
-            read(url){relay(it,st.mime,send)}
+        val url = URL(st.source)
+        if (!st.isHls) {
+            read(url) { relay(it, st.mime, send) }
             return
         }
-        var previous=-1L
-        var lastOk=System.nanoTime()
-        var errors=0
-        while(active() && System.nanoTime()-lastOk<30000000000L) {
-            val parts=try{
-                parseList(url,read(url,true){String(it.limited(131072),Charsets.UTF_8)})
-            }catch(ex:IOException){
-                if(++errors>2)throw ex
+        var previous = -1L
+        var lastOk = System.nanoTime()
+        var errors = 0
+        while (active() && System.nanoTime() - lastOk < 30000000000L) {
+            val parts = try {
+                parseList(url, read(url, true) { String(it.limited(131072), Charsets.UTF_8) })
+            } catch (ex: IOException) {
+                if (++errors > 2) throw ex
                 Thread.sleep(800)
                 continue
             }
-            if(parts.last().id<previous-10)previous=-1
-            val pending=if(previous<0)parts.takeLast(2) else parts.filter{it.id>previous}.takeLast(4)
-            for(part in pending){
-                if(!active())return
-                val chunk=try{extractAac(read(part.url,true){it.limited(1572864)})}
-                catch(ex:IOException){
-                    if(++errors>2)throw ex
+            if (parts.last().id < previous - 10) previous = -1
+            val pending = if (previous < 0) parts.takeLast(2) else parts.filter { it.id > previous }.takeLast(4)
+            for (part in pending) {
+                if (!active()) return
+                val chunk = try {
+                    extractAac(read(part.url, true) { it.limited(1572864) })
+                } catch (ex: IOException) {
+                    if (++errors > 2) throw ex
                     break
                 }
-                send(chunk,chunk.size)
-                previous=part.id
-                errors=0
-                lastOk=System.nanoTime()
+                send(chunk, chunk.size)
+                previous = part.id
+                errors = 0
+                lastOk = System.nanoTime()
             }
-            Thread.sleep(if(pending.isEmpty() || errors>0)1350 else 2100)
+            Thread.sleep(if (pending.isEmpty() || errors > 0) 1350 else 2100)
         }
     }
 }

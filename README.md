@@ -40,6 +40,8 @@ Abre a pasta que contém settings.gradle.kts no Android Studio com JDK 17 e SDK 
 
 ## Validação do núcleo em computador
 
+Para verificar o estilo Kotlin do módulo Android, executa `./gradlew :app:ktlintCheck` (no Windows, `gradlew.bat :app:ktlintCheck`). A configuração está em `.editorconfig`. O programa autónomo em `tests/Check.kt` não pertence ao módulo Android e não é verificado por esta tarefa. Para formatar o módulo, existe `./gradlew :app:ktlintFormat`; revê as alterações antes de as guardar.
+
 O ficheiro tests/Check.kt é um programa JVM independente. Com JDK, Kotlin e FFmpeg instalados, em Linux ou macOS, executa a partir desta pasta
 
 ```sh
