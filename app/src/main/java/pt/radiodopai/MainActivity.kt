@@ -42,6 +42,8 @@ class MainActivity : ComponentActivity() {
                     detail = state.sharing.detail,
                     sharing = state.sharing.active,
                     phoneState = state.phoneStatus,
+                    pioneerPlayback = state.sharing.playback,
+                    phonePlayback = state.phonePlayback,
                     onStationSelected = model::chooseStation,
                     onFormatSelected = model::chooseFormat,
                     onPlayPioneer = { request(PLAY) },

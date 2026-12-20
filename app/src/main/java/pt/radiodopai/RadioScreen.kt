@@ -1,6 +1,7 @@
 package pt.radiodopai
 
 import android.content.res.Configuration
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -39,22 +41,34 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.Wallpapers
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -71,7 +85,9 @@ fun RadioScreen(
     onPlayPhone: () -> Unit,
     onStopPhone: () -> Unit,
     onStopSharing: () -> Unit,
-    onManual: () -> Unit
+    onManual: () -> Unit,
+    pioneerPlayback: PlaybackInfo? = null,
+    phonePlayback: PlaybackInfo? = null
 ) {
     val station = stations[selected]
     val colors = MaterialTheme.colorScheme
@@ -103,16 +119,19 @@ fun RadioScreen(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Estação selecionada", style = typography.labelLarge)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                if (station.isLocal) "Teste local" else station.name,
-                                style = typography.displaySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                if (station.isLocal) "9 segundos" else station.description.ifBlank { station.group },
-                                style = typography.bodyLarge
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StationLogo(station, Modifier.size(72.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    if (station.isLocal) "Teste local" else station.name,
+                                    style = typography.headlineMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    if (station.isLocal) "9 segundos" else station.description.ifBlank { station.group },
+                                    style = typography.bodyLarge
+                                )
+                            }
                         }
                         if (stationFormats(station).size > 1) {
                             FilledTonalButton(
@@ -149,6 +168,15 @@ fun RadioScreen(
                         }
                     }
                 }
+                val current = pioneerPlayback?.takeIf { it.streamPath == stream.path } ?: phonePlayback?.takeIf { it.streamPath == stream.path }
+                if (!station.isLocal && current != null) {
+                    Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("A tocar", style = typography.titleLarge)
+                            NowPlayingPanel(current)
+                        }
+                    }
+                }
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)
@@ -156,6 +184,9 @@ fun RadioScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Pioneer · Estado da partilha", style = typography.titleLarge)
                         Text(status, style = typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        if (pioneerPlayback != null && pioneerPlayback.streamPath != stream.path) {
+                            NowPlayingPanel(pioneerPlayback, showStation = true)
+                        }
                         if (sharing) {
                             FilledTonalButton(
                                 onClick = onStopSharing,
@@ -174,6 +205,9 @@ fun RadioScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Telemóvel", style = typography.titleLarge)
                         Text(phoneState, style = typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        if (phonePlayback != null && phonePlayback.streamPath != stream.path) {
+                            NowPlayingPanel(phonePlayback, showStation = true)
+                        }
                         FilledTonalButton(onClick = onPlayPhone, modifier = actionModifier) {
                             Text("Ouvir no telemóvel", style = typography.titleMedium)
                         }
@@ -227,6 +261,55 @@ fun RadioScreen(
             },
             onDismiss = { dialog = null }
         )
+    }
+}
+
+@Composable
+private fun StationLogo(station: Station, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = MaterialTheme.shapes.medium, color = Color(0xFFF1F1F1)) {
+        Image(painterResource(stationLogoResource(station)), contentDescription = null, modifier = Modifier.padding(4.dp), contentScale = ContentScale.Fit)
+    }
+}
+
+@Composable
+private fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false) {
+    val station = allStreams().find { it.path == playback.streamPath } ?: return
+    if (station.isLocal) return
+    key(station.path) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val radioTrack by produceState<TrackInfo?>(null, station.canonicalPath()) {
+            if (hasStationMetadata(station)) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        value = NowPlaying.stationTrack(station)
+                        delay(15000)
+                    }
+                }
+            }
+        }
+        val track = radioTrack ?: playback.track
+        val artwork = key(track) {
+            val cover by produceState<AlbumArtwork?>(null, track) { value = track?.let { NowPlaying.cover(it) } }
+            cover
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (artwork == null) {
+                StationLogo(station, Modifier.size(100.dp))
+            } else {
+                Image(artwork.bitmap.asImageBitmap(), "Capa do álbum", Modifier.size(100.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (showStation) Text(station.name, style = MaterialTheme.typography.labelLarge)
+                if (track == null) {
+                    Text("Informação da emissão indisponível", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (track.artist.isNotBlank()) Text(track.artist, style = MaterialTheme.typography.bodyLarge)
+                    val album = track.album.ifBlank { artwork?.album.orEmpty() }
+                    if (album.isNotBlank()) Text(album, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 }
 
@@ -292,7 +375,12 @@ private fun StationDialog(group: String, selected: Int, onSelect: (Int) -> Unit,
                                 Text(station.format, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = typography.labelMedium)
                             }
                         },
-                        leadingContent = { RadioButton(selected = index == selected, onClick = null) },
+                        leadingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                RadioButton(selected = index == selected, onClick = null)
+                                StationLogo(station, Modifier.size(40.dp))
+                            }
+                        },
                         colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerHigh),
                         modifier = Modifier.selectable(selected = index == selected, role = Role.RadioButton, onClick = { onSelect(index) })
                     )

@@ -39,6 +39,29 @@ fun main(args:Array<String>){
     val aligned = ByteArrayOutputStream()
     relay((ByteArray(11) + mp3Frames).inputStream(), "audio/mpeg") { bytes, size -> aligned.write(bytes, 0, size) }
     check(aligned.toByteArray().contentEquals(mp3Frames))
+    val interval = 257
+    val icy = ByteArrayOutputStream()
+    val icyTitle = "StreamTitle='João - L'été';".toByteArray(Charsets.UTF_8)
+    val padded = ((icyTitle.size + 15) / 16) * 16
+    for (offset in mp3Frames.indices step interval) {
+        val size = minOf(interval, mp3Frames.size - offset)
+        icy.write(mp3Frames, offset, size)
+        if (size == interval) {
+            if (offset == 0) {
+                icy.write(padded / 16)
+                icy.write(icyTitle.copyOf(padded))
+            } else icy.write(0)
+        }
+    }
+    val titles = mutableListOf<String>()
+    val icyAudio = IcyAudioStream(icy.toByteArray().inputStream(), interval, titles::add)
+    val stripped = ByteArrayOutputStream()
+    relay(icyAudio, "audio/mpeg") { bytes, size -> stripped.write(bytes, 0, size) }
+    check(stripped.toByteArray().contentEquals(mp3Frames))
+    check(titles == listOf("João - L'été"))
+    check(streamTrack(stations.first(), titles.single()) == TrackInfo("L'été", "João"))
+    check(streamTrack(stations.first(), stations.first().label) == null)
+    check(stationFormats(stations.first()).all { it.canonicalPath() == stations.first().path })
     val catalog = Catalog("http://127.0.0.1:1234", test.size)
     val browse = envelope(service(cd), "Browse", "<ObjectID>0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><StartingIndex>0</StartingIndex><RequestedCount>0</RequestedCount>")
     val catalogReply = xml(catalog.soap(cd, browse.toByteArray()).toByteArray())

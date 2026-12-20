@@ -124,12 +124,14 @@ class RadioService : Service() {
     private inner class Session {
         private val commands = Channel<Command>(Channel.CONFLATED)
         private var lastUse = SystemClock.elapsedRealtime()
+        private var lastPlayback = 0L
         private var net: Network? = null
         private var ip: Inet4Address? = null
         private var multicast: WifiManager.MulticastLock? = null
         private var cpu: PowerManager.WakeLock? = null
         private var wifi: WifiManager.WifiLock? = null
         private var watching = false
+        private var requestedPath: String? = null
         private val listener = object : ConnectivityManager.NetworkCallback() {
             override fun onLost(network: Network) {
                 scope.launch {
@@ -149,6 +151,8 @@ class RadioService : Service() {
         }
 
         fun submit(command: Command) {
+            requestedPath = command.station.path.takeIf { command.mode == PLAY }
+            RadioSharing.update { it.copy(playback = null) }
             lastUse = SystemClock.elapsedRealtime()
             commands.trySend(command)
         }
@@ -171,8 +175,11 @@ class RadioService : Service() {
                     return
                 }
                 val status = RadioSharing.state.value.status
+                if (SystemClock.elapsedRealtime() - lastPlayback > 20000L && RadioSharing.state.value.playback != null) {
+                    RadioSharing.update { it.copy(playback = null) }
+                }
                 if (elapsed > 20000L && (status.startsWith("A enviar") || status.startsWith("Pedido enviado"))) {
-                    RadioSharing.update { it.copy(directPlayback = false) }
+                    RadioSharing.update { it.copy(directPlayback = false, playback = null) }
                     status("Sem transmissão. $HINT")
                 }
             }
@@ -215,9 +222,22 @@ class RadioService : Service() {
                     )
                     val prefs = getSharedPreferences(PREFS, 0)
                     val uid = prefs.getString("id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
-                    server = MediaServer(requireNotNull(ip), bits, "uuid:$uid", pages, asset(R.raw.teste)) { message ->
-                        scope.launch { status(message) }
-                    }
+                    server = MediaServer(
+                        requireNotNull(ip),
+                        bits,
+                        "uuid:$uid",
+                        pages,
+                        asset(R.raw.teste),
+                        update = { message -> scope.launch { status(message) } },
+                        onPlayback = { playback ->
+                            scope.launch {
+                                if (session === this@Session && (!RadioSharing.state.value.directPlayback || requestedPath == null || requestedPath == playback.streamPath)) {
+                                    lastPlayback = SystemClock.elapsedRealtime()
+                                    RadioSharing.update { it.copy(playback = playback) }
+                                }
+                            }
+                        }
+                    )
                     requireNotNull(server).start()
                 }
                 RadioSharing.update { it.copy(detail = "Wi-Fi  ·  ${ip?.hostAddress}") }

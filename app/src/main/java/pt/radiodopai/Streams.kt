@@ -1,6 +1,7 @@
 package pt.radiodopai
 
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
@@ -92,8 +93,50 @@ fun classicalHttpSource(source: String): String? = when (source) {
     else -> null
 }
 
+// ICY inserts a length byte and a padded metadata block between audio intervals.
+// Consume those bytes before the codec alignment/unwrapping routines see the input.
+class IcyAudioStream(input: InputStream, private val interval: Int, private val onTitle: (String) -> Unit) : InputStream() {
+    private val source = DataInputStream(input)
+    private var remaining = interval
+
+    init {
+        require(interval > 0)
+    }
+
+    private fun nextBlock(): Boolean {
+        if (remaining > 0) return true
+        val length = source.read()
+        if (length < 0) return false
+        if (length > 0) {
+            val metadata = ByteArray(length * 16).also(source::readFully)
+            val utf8 = String(metadata, Charsets.UTF_8).trimEnd('\u0000')
+            val text = if ('\uFFFD' in utf8) String(metadata, Charsets.ISO_8859_1).trimEnd('\u0000') else utf8
+            Regex("StreamTitle='(.*?)';", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1)?.let(onTitle)
+        }
+        remaining = interval
+        return true
+    }
+
+    override fun read(): Int {
+        if (!nextBlock()) return -1
+        val byte = source.read()
+        if (byte >= 0) remaining--
+        return byte
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (!nextBlock()) return -1
+        val read = source.read(buffer, offset, minOf(length, remaining))
+        if (read > 0) remaining -= read
+        return read
+    }
+
+    override fun close() = source.close()
+}
+
 class Feed(private val connections: MutableSet<HttpURLConnection>, private val active: () -> Boolean) {
-    private fun <T> read(url: URL, hls: Boolean = false, task: (InputStream) -> T): T {
+    private fun <T> read(url: URL, hls: Boolean = false, metadata: ((String) -> Unit)? = null, task: (InputStream) -> T): T {
         var current = url
         repeat(5) {
             if (!active()) throw InterruptedIOException()
@@ -104,7 +147,7 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                 c.readTimeout = 13000
                 c.instanceFollowRedirects = false
                 c.useCaches = false
-                c.setRequestProperty("Icy-MetaData", "0")
+                c.setRequestProperty("Icy-MetaData", if (metadata != null) "1" else "0")
                 c.setRequestProperty("Accept-Encoding", "identity")
                 c.setRequestProperty("User-Agent", "RadioDoPai-Android/0.3")
                 if (c.responseCode in listOf(301, 302, 303, 307, 308)) {
@@ -114,7 +157,9 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                     require(next.userInfo == null && (classical || (next.protocol == "https" && (next.host == url.host || stw))))
                     current = next
                 } else {
-                    require(c.responseCode == 200 && c.getHeaderFieldInt("icy-metaint", 0) == 0)
+                    require(c.responseCode == 200)
+                    val interval = c.getHeaderFieldInt("icy-metaint", 0)
+                    require(interval >= 0 && (interval == 0 || !hls))
                     require(!c.contentType.orEmpty().startsWith("text/html", true))
                     val raw = c.inputStream.buffered()
                     val data = if (hls) {
@@ -122,6 +167,8 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                         val gzip = raw.read() == 31 && raw.read() == 139
                         raw.reset()
                         if (gzip) GZIPInputStream(raw) else raw
+                    } else if (interval > 0) {
+                        IcyAudioStream(raw, interval, metadata ?: {})
                     } else {
                         raw
                     }
@@ -135,11 +182,24 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
         throw IOException("Demasiados redirecionamentos")
     }
 
-    fun transmit(st: Station, send: (ByteArray, Int) -> Unit) {
+    fun transmit(st: Station, metadata: ((String) -> Unit)? = null, send: (ByteArray, Int) -> Unit) {
         require(st in allStreams() && !st.isLocal)
         val url = URL(st.source)
         if (!st.isHls) {
-            read(url) { relay(it, st.mime, send) }
+            var started = false
+            try {
+                read(url, metadata = metadata) { input ->
+                    relay(input, st.mime) { bytes, size ->
+                        started = true
+                        send(bytes, size)
+                    }
+                }
+            } catch (e: Exception) {
+                // Some servers reject ICY negotiation. Retry the same audio source
+                // without metadata only before any audio has been sent.
+                if (metadata == null || started || !active()) throw e
+                read(url) { relay(it, st.mime, send) }
+            }
             return
         }
         var previous = -1L

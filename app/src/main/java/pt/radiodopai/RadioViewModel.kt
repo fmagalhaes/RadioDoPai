@@ -16,7 +16,8 @@ data class RadioUiState(
     val selected: Int,
     val stream: Station,
     val sharing: SharingState,
-    val phoneStatus: String
+    val phoneStatus: String,
+    val phonePlayback: PlaybackInfo? = null
 )
 
 class RadioViewModel(
@@ -27,8 +28,8 @@ class RadioViewModel(
     private val selection = MutableStateFlow(restoreSelection())
     private val phone = PhonePlaybackController(application, viewModelScope)
 
-    val uiState = combine(selection, RadioSharing.state, phone.status) { (selected, stream), sharing, phoneStatus ->
-        RadioUiState(selected, stream, sharing, phoneStatus)
+    val uiState = combine(selection, RadioSharing.state, phone.status, phone.playback) { (selected, stream), sharing, phoneStatus, phonePlayback ->
+        RadioUiState(selected, stream, sharing, phoneStatus, phonePlayback)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,

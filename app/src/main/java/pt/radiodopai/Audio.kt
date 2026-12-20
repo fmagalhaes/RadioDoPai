@@ -153,6 +153,18 @@ val alternativeStreams = mapOf(
 fun stationFormats(station: Station): List<Station> = listOf(station) + alternativeStreams[station.path].orEmpty()
 fun allStreams(): List<Station> = stations + alternativeStreams.values.flatten()
 
+fun Station.canonicalPath() = stations.firstOrNull { this in stationFormats(it) }?.path ?: path
+
+data class TrackInfo(val title: String, val artist: String = "", val album: String = "", val coverUrl: String? = null, val coverData: ByteArray? = null)
+
+data class PlaybackInfo(val streamPath: String, val track: TrackInfo? = null)
+
+fun streamTrack(station: Station, text: String?): TrackInfo? {
+    val title = text?.trim()?.takeIf { it.isNotBlank() && !it.equals(station.label, true) && !it.equals(station.name, true) } ?: return null
+    val parts = title.split(Regex("\\s+[-–—]\\s+"), limit = 2)
+    return if (parts.size == 2 && parts.all { it.isNotBlank() }) TrackInfo(parts[1], parts[0]) else TrackInfo(title)
+}
+
 fun entries(group: String) = stations.indices.filter {
     val st = stations[it]
     st.group == group || (group == PT && st.path == "smooth.aac")

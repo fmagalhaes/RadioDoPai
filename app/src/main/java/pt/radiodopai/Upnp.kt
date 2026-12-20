@@ -141,7 +141,8 @@ class MediaServer(
     val udn: String,
     val pages: Map<String, String>,
     val test: ByteArray,
-    val update: (String) -> Unit
+    val update: (String) -> Unit,
+    private val onPlayback: (PlaybackInfo) -> Unit = {}
 ) : Closeable {
     private val live = AtomicBoolean(true)
     private val workers = ThreadPoolExecutor(0, 10, 30L, TimeUnit.SECONDS, SynchronousQueue())
@@ -289,6 +290,7 @@ class MediaServer(
             head(if (range == null) "200 OK" else "206 Partial Content", station.mime, end - start + 1, dlna + "Accept-Ranges: bytes\r\n" + more)
             if (verb == "GET") {
                 out.write(test, start, end - start + 1)
+                onPlayback(PlaybackInfo(station.path))
                 update("Teste enviado · 9 segundos")
             }
             return
@@ -300,12 +302,14 @@ class MediaServer(
             check(live.get())
             var count = 0L
             var last = 0L
-            Feed(feeds) { live.get() && !socket.isClosed }.transmit(station) { b, n ->
+            var track: TrackInfo? = null
+            Feed(feeds) { live.get() && !socket.isClosed }.transmit(station, { title -> track = streamTrack(station, title) }) { b, n ->
                 if (!sent) head("200 OK", station.mime, null, extra)
                 out.write(b, 0, n)
                 count += n
                 val now = System.nanoTime()
                 if (count >= 8192 && now - last > 5000000000L) {
+                    onPlayback(PlaybackInfo(station.path, track))
                     update("A enviar · " + station.label)
                     last = now
                 }

@@ -26,6 +26,8 @@ internal class PhonePlaybackController(
 ) {
     private val mutableStatus = MutableStateFlow("Telemóvel · sem reprodução")
     val status = mutableStatus.asStateFlow()
+    private val mutablePlayback = MutableStateFlow<PlaybackInfo?>(null)
+    val playback = mutablePlayback.asStateFlow()
     private var future: ListenableFuture<MediaController>? = null
     private var connection: Deferred<MediaController>? = null
     private var controller: MediaController? = null
@@ -59,6 +61,7 @@ internal class PhonePlaybackController(
             override fun onDisconnected(mediaController: MediaController) {
                 if (controller === mediaController) {
                     closeConnection()
+                    mutablePlayback.value = null
                     mutableStatus.value = "Telemóvel · sem reprodução"
                 }
             }
@@ -79,7 +82,8 @@ internal class PhonePlaybackController(
     }
 
     private fun updateStatus(player: Player) {
-        val title = player.mediaMetadata.title
+        val station = allStreams().find { it.path == player.currentMediaItem?.mediaId }
+        val title = station?.label ?: player.currentMediaItem?.mediaMetadata?.title
         mutableStatus.value = when {
             player.playerError != null -> "Não foi possível reproduzir esta emissão no telemóvel."
             title == null -> "Telemóvel · sem reprodução"
@@ -89,9 +93,28 @@ internal class PhonePlaybackController(
             player.playbackState == Player.STATE_ENDED -> "Terminado no telemóvel · $title"
             else -> "Reprodução no telemóvel parada."
         }
+        val metadata = player.mediaMetadata
+        mutablePlayback.value = if (station != null && player.playWhenReady && player.playerError == null &&
+            (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
+        ) {
+            val track = streamTrack(station, metadata.title?.toString())?.let {
+                val artist = metadata.artist?.toString()?.takeIf(String::isNotBlank)
+                it.copy(
+                    title = if (artist != null) metadata.title.toString() else it.title,
+                    artist = artist ?: it.artist,
+                    album = metadata.albumTitle?.toString().orEmpty(),
+                    coverUrl = metadata.artworkUri?.toString(),
+                    coverData = metadata.artworkData?.takeIf { data -> data.size <= 2 * 1024 * 1024 }
+                )
+            }
+            PlaybackInfo(station.path, track)
+        } else {
+            null
+        }
     }
 
     fun play(station: Station) {
+        mutablePlayback.value = PlaybackInfo(station.path)
         mutableStatus.value = "A preparar a emissão no telemóvel…"
         playRequest = submit("Não foi possível iniciar a reprodução no telemóvel.") { player ->
             val uri = if (station.isLocal) {
@@ -99,9 +122,11 @@ internal class PhonePlaybackController(
             } else {
                 classicalHttpSource(station.source) ?: station.source
             }
-            val item = MediaItem.Builder().setUri(uri).setMediaMetadata(
-                MediaMetadata.Builder().setTitle(station.label).build()
-            )
+            // Media3 gives item metadata precedence over in-stream metadata.
+            // Reserve the title field of live items for the song being received.
+            val metadata = MediaMetadata.Builder().setDisplayTitle(station.label).setStation(station.name)
+            if (station.isLocal) metadata.setTitle(station.label)
+            val item = MediaItem.Builder().setMediaId(station.path).setUri(uri).setMediaMetadata(metadata.build())
             if (station.isHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
             player.setMediaItem(item.build())
             player.prepare()
@@ -121,6 +146,7 @@ internal class PhonePlaybackController(
 
     fun stop() {
         playRequest = null
+        mutablePlayback.value = null
         submit("Não foi possível parar a reprodução no telemóvel.") { player ->
             player.stop()
             mutableStatus.value = "Reprodução no telemóvel parada."
@@ -135,6 +161,7 @@ internal class PhonePlaybackController(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                mutablePlayback.value = null
                 mutableStatus.value = errorMessage
             }
         }

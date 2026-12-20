@@ -19,8 +19,11 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +32,36 @@ import org.junit.runner.RunWith
 class RadioViewModelTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun allStationsAndFormatsHaveLogosAndProviderMetadataIsParsed() {
+        for (station in stations.filterNot { it.isLocal }) {
+            val logo = stationLogoResource(station)
+            assertNotEquals(R.drawable.ondas, logo)
+            for (stream in stationFormats(station)) assertEquals(logo, stationLogoResource(stream))
+        }
+        assertEquals(1, paradiseChannel(stations.first()))
+        assertEquals(2, paradiseChannel(stations.single { it.path == "rock.flac" }))
+        assertEquals(3, paradiseChannel(stations.single { it.path == "global.flac" }))
+        val track = parseParadiseTrack(JSONObject("""{"title":"Faixa","artist":"Artista","album":"Álbum","cover_med":"https://img.radioparadise.com/covers/m/123.jpg"}"""))
+        assertEquals(TrackInfo("Faixa", "Artista", "Álbum", "https://img.radioparadise.com/covers/m/123.jpg"), track)
+        assertNull(parseParadiseTrack(JSONObject("{}")))
+        val bbc = parseBbcTrack(JSONObject("""{"data":[{"segment_type":"music","titles":{"primary":"Artista","secondary":"Faixa"},"offset":{"now_playing":true}}]}"""))
+        assertEquals(TrackInfo("Faixa", "Artista"), bbc)
+        val bauer = parseBauerTrack(
+            """<RadioInfo><Table><DB_IS_MUSIC>1</DB_IS_MUSIC>
+                <DB_DALET_ARTIST_NAME>Artista</DB_DALET_ARTIST_NAME>
+                <DB_DALET_TITLE_NAME>Faixa</DB_DALET_TITLE_NAME>
+                <DB_ALBUM_IMAGE>123.jpg</DB_ALBUM_IMAGE></Table></RadioInfo>""".toByteArray()
+        )
+        assertEquals(TrackInfo("Faixa", "Artista", coverUrl = "https://bauermedia.pt/upload/album/123.jpg"), bauer)
+        val search =
+            JSONObject(
+                """{"data":[{"title":"Faixa","artist":{"name":"Outro"},"album":{"title":"Outro álbum","cover_medium":"https://invalid.example/a.jpg"}},{"title":"Faixa","artist":{"name":"Artista"},"album":{"title":"Álbum","cover_medium":"https://cdn-images.dzcdn.net/a.jpg"}}]}"""
+            )
+        assertEquals("Álbum" to "https://cdn-images.dzcdn.net/a.jpg", matchingDeezerAlbum(search, TrackInfo("Faixa", "Artista")))
+        assertNull(matchingDeezerAlbum(search, TrackInfo("Faixa", "Artista", "Álbum diferente")))
+    }
 
     @Test
     fun sharingStateUpdatesAfterActivityResumes() {
@@ -91,7 +124,7 @@ class RadioViewModelTest {
 
             compose.runOnIdle { model.chooseStation(0) }
             // Verify the selected media item even if the live source is unavailable.
-            compose.waitUntil(5000) { compose.runOnIdle { player.currentMediaItem?.mediaMetadata?.title.toString() == stations.first().label } }
+            compose.waitUntil(5000) { compose.runOnIdle { player.currentMediaItem?.mediaId == stations.first().path } }
 
             val alternate = stationFormats(stations.first()).first { it.format == "AAC" }
             compose.runOnIdle {
@@ -99,14 +132,14 @@ class RadioViewModelTest {
                 model.execute(PHONE)
                 model.chooseFormat(alternate)
             }
-            compose.waitUntil(5000) { compose.runOnIdle { player.currentMediaItem?.mediaMetadata?.title.toString() == alternate.label } }
+            compose.waitUntil(5000) { compose.runOnIdle { player.currentMediaItem?.mediaId == alternate.path } }
 
             compose.runOnIdle {
                 model.stopPhone()
                 model.chooseStation(stations.lastIndex)
             }
             compose.waitUntil(5000) { compose.runOnIdle { player.playbackState == Player.STATE_IDLE } }
-            compose.runOnIdle { assertEquals(alternate.label, player.currentMediaItem?.mediaMetadata?.title.toString()) }
+            compose.runOnIdle { assertEquals(alternate.path, player.currentMediaItem?.mediaId) }
         } finally {
             compose.runOnIdle {
                 model.stopPhone()

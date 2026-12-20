@@ -20,6 +20,12 @@ Para ouvir no próprio telefone, escolhe **Ouvir no telemóvel**. A reprodução
 
 **No Pioneer** há uma lista única com as 29 rádios e uma faixa de teste no fim. A lista não grava nem apaga favoritos na memória do Pioneer.
 
+## Logótipos e música em direto
+
+Os logótipos das rádios aparecem no cartão da estação selecionada e nas listas Favoritas e Portugal. São incluídos no APK, pelo que a identificação visual funciona sem acesso à internet.
+
+Durante a reprodução, o cartão **A tocar** mostra o título, o artista e, quando identificados, o álbum e a sua capa. A informação acompanha a emissão tanto no telemóvel como no Pioneer, incluindo a escolha pelo MUSIC SERVER. A app recebe os metadados da emissão e consulta os serviços em direto da Radio Paradise, BBC Radio 6 Music, Rádio Comercial, M80, Smooth FM e Cidade FM. Quando falta a capa e estão identificados o artista e a música, procura uma edição correspondente no catálogo público da Deezer. Se a rádio não fornecer informação musical ou não existir uma correspondência, aparece o logótipo da estação. A informação dos serviços em direto pode ter algum desfasamento em relação ao áudio devido à memória intermédia do leitor.
+
 ## Primeiro ensaio
 
 1. Repõe DHCP On no Pioneer se ele ainda apontar para o portátil como DNS. Desliga os servidores antigos para não confundir as listas. Não é preciso alterar o router.
@@ -44,7 +50,7 @@ Abre a pasta que contém settings.gradle.kts no Android Studio com JDK 17 e SDK 
 
 ## Validação do núcleo em computador
 
-O ecrã usa Jetpack Compose e Material 3. Para executar os testes da interface num emulador Android, usa `./gradlew :app:connectedDebugAndroidTest` com o emulador ligado. Os testes do ecrã utilizam ações de reprodução simuladas para verificar a seleção de estação e formato, a partilha pelo Music Server, o teste local e os controlos de paragem. Os testes do ViewModel verificam a recriação da Activity, a atualização do estado da partilha, os eventos do Media3 durante a reprodução da amostra local e a mudança automática da emissão selecionada.
+O ecrã usa Jetpack Compose e Material 3. Para executar os testes da interface num emulador Android, usa `./gradlew :app:connectedDebugAndroidTest` com o emulador ligado. Os testes do ecrã utilizam ações de reprodução simuladas para verificar a seleção de estação e formato, a partilha pelo Music Server, o teste local, os controlos de paragem e a apresentação e remoção dos metadados e de uma capa de amostra. Os testes do ViewModel verificam a recriação da Activity, a atualização do estado da partilha, os eventos do Media3 durante a reprodução da amostra local e a mudança automática da emissão selecionada. Também verificam os recursos de logótipo de todas as estações e a interpretação dos dados dos serviços públicos.
 
 Para verificar o estilo Kotlin do módulo Android, executa `./gradlew :app:ktlintCheck` (no Windows, `gradlew.bat :app:ktlintCheck`). A configuração está em `.editorconfig`. O programa autónomo em `tests/Check.kt` não pertence ao módulo Android e não é verificado por esta tarefa. Para formatar o módulo, existe `./gradlew :app:ktlintFormat`; revê as alterações antes de as guardar.
 
@@ -75,3 +81,34 @@ As fontes preferidas estão na lista `stations` em `Audio.kt`, e as restantes em
 - [McIntosh Music](https://players.customchannels.net/mcintosh/index.html)
 - [Rádio Bossa Nova Hits](https://www.radios.com.br/aovivo/radio-bossa-nova-hits/31002)
 - [Radio Paradise](https://radioparadise.com/)
+
+## Origem dos logótipos
+
+Os nove logótipos vetoriais em `app/src/main/res/drawable` são VectorDrawable convertidos a partir de SVG das estações. Os 17 restantes, em `app/src/main/res/drawable-nodpi`, usam WebP, conservando as ilustrações e as versões de logótipo que só estavam disponíveis como imagem. As fontes foram consultadas em 20 de dezembro de 2026 nos sites das estações e em diretórios de rádio, incluindo o [Radio Browser](https://www.radio-browser.info/).
+
+- [Radio Paradise (quatro canais)](https://radioparadise.com/rpassets/images/logo/logo_2022_nav_244x64.svg)
+- [JB Radio 2](https://webradioguide.com/storage/stations/jbradio2.webp)
+- [The Cheese](https://station.thecheese.co.nz/static/uploads/the_cheese/album_art.1716808937.png)
+- [BBC Radio 6 Music](https://sounds.files.bbci.co.uk/3.7.0/networks/bbc_6music/colour_default.svg)
+- [Naim Radio](https://www.hiresaudio.online/wp-content/uploads/2020/12/Naim-Radio.webp)
+- [Naim Jazz](https://www.hiresaudio.online/wp-content/uploads/2020/12/Naim-Jazz.webp)
+- [Naim Classical](https://www.hiresaudio.online/wp-content/uploads/2020/12/Naim-Classical.webp)
+- [Bossa Nova Brazil](https://static2.mytuner.mobi/media/tvos_radios/880/bossa-nova-brazil.6b0145eb.jpg)
+- [Antena 1](https://commons.wikimedia.org/wiki/File:RDP_Antena_1_2016.svg)
+- [Antena 2](https://cdn-images.rtp.pt/common/img/channels/logos/color/horizontal/3-363718101410.png?w=275)
+- [Antena 3](https://cdn-images.rtp.pt/common/img/channels/logos/color/horizontal/1-143718101410.png?w=275)
+- [RTP Fado](https://cdn-images.rtp.pt/common/img/channels/logos/color/horizontal/1022-000919141305.png?w=275)
+- [RTP África](https://www.celsoazevedo.com/files/2022/11/rdp-africa.jpg)
+- [Rádio Comercial](https://radiocomercial.pt/images/svg/logoRC_black.svg?v=0.1)
+- [RFM](https://rfm.pt/favicon.svg)
+- [M80](https://m80.pt/images/makeover/logo-m80.svg)
+- [M80 Nacional](https://radiosportugal.com/logos/small/M80_R%C3%A1dio_%E2%80%93_Portugal.webp)
+- [Renascença](https://rrsite-images.azureedge.net/favicon/apple-touch-icon.png)
+- [TSF](https://www.tsf.pt/assets/logos/brand-logo-tsf-stamp-white.svg?w=200)
+- [Rádio Observador](https://s3.observador.pt/wp-content/uploads/2023/06/01150406/320-1-1.png)
+- [Smooth FM](https://smoothfm.pt/images/logo-SFM-red.svg)
+- [Smooth Jazz](https://www.celsoazevedo.com/files/2026/smooth-fm-jazz.png)
+- [Rádio RIO Odemira](https://minhawebradio.com/contents/27516/avatar/xmb453e2ea36898b581380f0a72ac3675d_27516_1775041699.jpg)
+- [Cidade FM](https://www.celsoazevedo.com/files/2026/cidade-fm.png)
+- [Mega Hits](https://megahits.fm/favicon.svg)
+- [Sesimbra FM](https://www.celsoazevedo.com/files/2026/sesimbra-fm.jpg)

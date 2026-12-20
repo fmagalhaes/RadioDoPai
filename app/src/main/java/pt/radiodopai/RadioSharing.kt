@@ -8,7 +8,8 @@ data class SharingState(
     val status: String = "Liga o N-30 e usa a rede Wi-Fi de casa.",
     val detail: String = "",
     val active: Boolean = false,
-    val directPlayback: Boolean = false
+    val directPlayback: Boolean = false,
+    val playback: PlaybackInfo? = null
 )
 
 internal object RadioSharing {

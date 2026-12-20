@@ -1,5 +1,6 @@
 package pt.radiodopai
 
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -175,5 +178,45 @@ class RadioScreenTest {
                 commands
             )
         }
+    }
+
+    @Test
+    fun showsTrackArtworkAndClearsItAfterStopping() {
+        val station = stations.single { it.path == "cheese.flac" }
+        val artwork = ByteArrayOutputStream().also { output ->
+            Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.BLUE)
+                compress(Bitmap.CompressFormat.PNG, 100, output)
+                recycle()
+            }
+        }.toByteArray()
+        var playback by mutableStateOf<PlaybackInfo?>(PlaybackInfo(station.path, TrackInfo("Música de teste", "Artista de teste", "Álbum de teste", coverData = artwork)))
+        compose.setContent {
+            RadioTheme {
+                RadioScreen(
+                    selected = stations.indexOf(station),
+                    stream = station,
+                    status = "Partilha ativa",
+                    detail = "Pioneer N-30",
+                    sharing = true,
+                    phoneState = "Telemóvel · sem reprodução",
+                    onStationSelected = {},
+                    onFormatSelected = {},
+                    onPlayPioneer = {},
+                    onPlayPhone = {},
+                    onStopPhone = {},
+                    onStopSharing = { playback = null },
+                    onManual = {},
+                    pioneerPlayback = playback
+                )
+            }
+        }
+        compose.onNodeWithText("Música de teste").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Artista de teste").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Álbum de teste").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Capa do álbum").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Parar e desligar a partilha").performScrollTo().performClick()
+        compose.onNodeWithText("Música de teste").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Capa do álbum").assertDoesNotExist()
     }
 }
