@@ -267,8 +267,8 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
         require(confirmed())
     }
 
-    internal fun readFlac(station: Station, metadata: (String) -> Unit, decode: (InputStream) -> Unit) {
-        require(station in stations && station.format == "FLAC" && !station.isLocal)
+    internal fun readFlac(station: Station, metadata: (String) -> Unit, directoryStation: Boolean = false, decode: (InputStream) -> Unit) {
+        require((station in stations || (directoryStation && station.isImported && !station.isHls)) && station.format == "FLAC" && !station.isLocal)
         val source = URL(station.source)
         var opened = false
         try {
@@ -282,8 +282,8 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
         }
     }
 
-    fun transmit(st: Station, metadata: ((String) -> Unit)? = null, send: (ByteArray, Int) -> Unit) {
-        require(st in allStreams() && !st.isLocal)
+    fun transmit(st: Station, metadata: ((String) -> Unit)? = null, directoryStation: Boolean = false, send: (ByteArray, Int) -> Unit) {
+        require((st in allStreams() || (directoryStation && st.isImported && !st.isHls && st.format in setOf("MP3", "AAC"))) && !st.isLocal)
         val url = URL(st.source)
         if (!st.isHls) {
             var started = false

@@ -95,6 +95,63 @@ fun main(args:Array<String>){
     check(discoveredMenu.value("ItemCount") == "1" && discoveredMenu.value("StationName") == discovered.label)
     check(dynamicVtuner.audio(VtunerRequest.parse(discoveredMenu.value("StationUrl"), null, dynamicVtuner.base)!!) == discovered)
     importedRadios = emptyList()
+    val remoteRadios = (1..15).map { index ->
+        Station("Rádio $index", "rb-00000000-0000-0000-0000-${index.toString().padStart(12, '0')}.flac", "https://example.org/$index", PT)
+    }
+    var remoteFilter: VtunerBrowserFilter? = null
+    var directoryUnavailable = false
+    var savedRemote = emptySet<String>()
+    val remote = object : VtunerBrowser {
+        override fun categories(type: VtunerCategoryType) = listOf(VtunerCategory("PT", "Portugal", 15), VtunerCategory("jazz & blues", "Jazz & Blues", 15))
+        override fun radios(filter: VtunerBrowserFilter): VtunerBrowserPage {
+            check(!directoryUnavailable)
+            remoteFilter = filter
+            return VtunerBrowserPage(remoteRadios, if (filter.offset == 0 && filter.flacOnly) 200 else null)
+        }
+        override fun resolveId(id: String) = remoteRadios.firstOrNull { vtunerStationId(it.path) == id }
+        override fun resolve(path: String) = remoteRadios.firstOrNull { it.path == path }
+        override fun save(station: Station): Station {
+            importedRadios = listOf(ImportedRadio(station.path, listOf(station)))
+            return station
+        }
+    }
+    val remoteBase = "http://127.0.0.1:8080"
+    val remoteCatalog = VtunerCatalog(remoteBase, "1234", emptySet(), browser = remote) { savedRemote = it }
+    fun remoteMenu(path: String): org.w3c.dom.Element = xml(remoteCatalog.respond(VtunerRequest.parse(path, "127.0.0.1:8080", remoteBase)!!)!!.body.toByteArray())
+    check(remoteMenu("/setupapp/pioneer/asp/BrowseXML/loginXML.asp").value("ItemCount") == "3")
+    check(remoteMenu("/ytuner/radiobrowser").value("ItemCount") == "5")
+    val countries = remoteMenu("/ytuner/radiobrowser/country")
+    check(countries.value("UrlDir") == "$remoteBase/ytuner/radiobrowser/country/PT?ytuner=true")
+    check(countries.getElementsByTagName("UrlDir").item(1).textContent.contains("jazz%20&%20blues"))
+    val firstRemote = remoteMenu("/ytuner/radiobrowser/country/PT?startitems=1&enditems=10")
+    val nextRemote = remoteMenu("/ytuner/radiobrowser/country/PT?startitems=11&enditems=20")
+    check(firstRemote.value("ItemCount") == "15" && firstRemote.getElementsByTagName("StationId").length == 10)
+    check(nextRemote.getElementsByTagName("StationId").length == 5 && remoteFilter?.country == "PT")
+    val flacPage = remoteMenu("/ytuner/radiobrowser/flac")
+    check(flacPage.value("ItemCount") == "16" && remoteFilter?.flacOnly == true)
+    check(flacPage.value("UrlDir") == "$remoteBase/ytuner/radiobrowser/flac?offset=200&ytuner=true")
+    check(remoteMenu(flacPage.value("UrlDir")).value("ItemCount") == "15" && remoteFilter?.offset == 200)
+    remoteMenu("/ytuner/radiobrowser/genre/jazz%20%26%20blues")
+    check(remoteFilter?.genre == "jazz & blues")
+    remoteMenu("/setupapp/pioneer/asp/BrowseXML/search.asp?sSearchtype=2&search=Jazz")
+    check(remoteFilter?.name == "Jazz")
+    val remoteId = firstRemote.value("StationId")
+    check(remoteMenu("/setupapp/pioneer/asp/BrowseXML/statXML.asp?id=$remoteId").value("StationId") == remoteId)
+    val remoteUrl = firstRemote.value("StationUrl")
+    check(remoteCatalog.audio(VtunerRequest.parse(remoteUrl, null, remoteBase)!!) == remoteRadios.first())
+    check(remoteCatalog.audio(VtunerRequest.parse(remoteUrl.replace(".pcm", ".mp3"), null, remoteBase)!!) == null)
+    check(remoteCatalog.audio(VtunerRequest.parse("/ytuner/audio/http://example.org/test.mp3", null, remoteBase)!!) == null)
+    check(remoteMenu("/ytuner/mystations/todas").value("ItemCount") == "29")
+    remoteMenu(firstRemote.value("Bookmark"))
+    check(savedRemote == setOf(remoteRadios.first().path))
+    check(remoteMenu("/ytuner/bookmark").value("StationId") == remoteId.replace("MS_", "MSB"))
+    check(remoteMenu("/ytuner/mystations/todas").value("ItemCount") == "30")
+    directoryUnavailable = true
+    check(remoteMenu("/ytuner/radiobrowser/popular").value("Display") == "Radio Browser indisponível")
+    check(remoteMenu("/ytuner/mystations/todas").value("ItemCount") == "30")
+    val afterRestart = VtunerCatalog(remoteBase, "1234", savedRemote) {}
+    check(xml(afterRestart.respond(VtunerRequest("/ytuner/bookmark", emptyMap(), true))!!.body.toByteArray()).value("StationId") == remoteId.replace("MS_", "MSB"))
+    importedRadios = emptyList()
     check(stations.map{it.path}.distinct().size==stations.size)
     check(previousStation(7)=="rock.flac" && previousStation(9)=="global.flac")
     val playlist="#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:111\n#EXTINF:4,\none.aac\n#EXTINF:4,\ntwo.aac"

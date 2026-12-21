@@ -175,7 +175,7 @@ internal fun PlaybackSummary(
     onOpen: () -> Unit
 ) {
     val playback = pioneerPlayback ?: phonePlayback
-    val station = playback?.let { active -> allStreams().find { it.path == active.streamPath } } ?: selected
+    val station = playback?.let { active -> allStreams().find { it.path == active.streamPath } ?: active.station } ?: selected
     val label = when {
         pioneerPlayback != null && phonePlayback != null && pioneerPlayback.streamPath != phonePlayback.streamPath -> "Pioneer · telemóvel também ativo"
         pioneerPlayback != null && phonePlayback != null -> "Pioneer e telemóvel"

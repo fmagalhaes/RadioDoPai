@@ -54,6 +54,60 @@ class RadioBrowserTest {
     }
 
     @Test
+    fun pioneerDirectoryCachesPagesResolvesExactFormatsAndSavesOnlyBookmarks() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("pioneer-browser-test", 0)
+        val original = importedRadios
+        try {
+            importedRadios = emptyList()
+            prefs.edit().clear().commit()
+            val response = JSONArray().put(row(1, "Rádio Exemplo MP3", "MP3"))
+                .put(row(2, "Rádio Exemplo FLAC", "FLAC"))
+                .put(row(3, "Sesimbra FM 103.9", "MP3", url = "https://centova.radio.com.pt/proxy/444?mp=/stream"))
+                .put(row(4, "Formato moderno", "OPUS"))
+            val requests = mutableListOf<Pair<String, Map<String, String>>>()
+            val confirmations = mutableListOf<Station>()
+            val fetch: (String, Map<String, String>) -> JSONArray = { endpoint, parameters ->
+                requests.add(endpoint to parameters)
+                when (endpoint) {
+                    "countries" -> JSONArray().put(JSONObject().put("name", "Portugal").put("iso_3166_1", "PT").put("stationcount", 90))
+                    "stations/search" -> response
+                    "stations/byuuid" -> JSONArray().put(response.getJSONObject(1))
+                    else -> JSONArray()
+                }
+            }
+            val directory = PioneerRadioBrowser(prefs, fetch, confirmations::add)
+            val country = directory.categories(VtunerCategoryType.COUNTRY).single()
+            assertEquals(VtunerCategory("PT", "Portugal", 90), country)
+            assertEquals(listOf(country), directory.categories(VtunerCategoryType.COUNTRY))
+            val filter = VtunerBrowserFilter(country = "PT")
+            val items = directory.radios(filter).stations
+            assertEquals(2, items.size)
+            val discovered = items.first()
+            assertEquals("FLAC", discovered.format)
+            assertEquals("sesimbra.mp3", items.last().path)
+            assertEquals(items, directory.radios(filter).stations)
+            assertEquals(2, requests.size)
+            assertEquals("PT", requests.last().second["countrycode"])
+            assertEquals(BROWSER_RESULT_LIMIT.toString(), requests.last().second["limit"])
+            assertEquals(30, stations.size)
+            assertEquals(discovered, directory.resolve(discovered.path))
+            val recovered = PioneerRadioBrowser(prefs, fetch, confirmations::add)
+            assertEquals(discovered, recovered.resolveId(vtunerStationId(discovered.path)))
+            assertEquals(discovered, recovered.resolve(discovered.path))
+            assertNull(recovered.resolve(discovered.path.replace(".flac", ".mp3")))
+            assertEquals(30, stations.size)
+            assertEquals(discovered, directory.save(discovered))
+            assertEquals(listOf(discovered), confirmations)
+            assertEquals(31, stations.size)
+            assertEquals(discovered, readImportedRadios(prefs).single().preferred)
+        } finally {
+            importedRadios = original
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun savedStationsAppearInExistingCataloguesAndRestoreWithStablePaths() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("browser-test", 0)

@@ -63,7 +63,8 @@ class MainActivity : ComponentActivity() {
                     onInternetRadio = { request(INTERNET_RADIO) },
                     internetRadioAddress = state.sharing.internetRadioAddress,
                     internetRadioStatus = state.sharing.internetRadioStatus,
-                    directPlayback = state.sharing.directPlayback
+                    directPlayback = state.sharing.directPlayback,
+                    catalog = stations
                 )
             }
         }

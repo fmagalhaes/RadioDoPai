@@ -172,7 +172,7 @@ fun Station.canonicalPath() = stations.firstOrNull { this in stationFormats(it) 
 
 data class TrackInfo(val title: String, val artist: String = "", val album: String = "", val coverUrl: String? = null, val coverData: ByteArray? = null)
 
-data class PlaybackInfo(val streamPath: String, val track: TrackInfo? = null)
+data class PlaybackInfo(val streamPath: String, val track: TrackInfo? = null, val station: Station? = null)
 
 fun streamTrack(station: Station, text: String?): TrackInfo? {
     val title = text?.trim()?.takeIf { it.isNotBlank() && !it.equals(station.label, true) && !it.equals(station.name, true) } ?: return null
@@ -180,15 +180,15 @@ fun streamTrack(station: Station, text: String?): TrackInfo? {
     return if (parts.size == 2 && parts.all { it.isNotBlank() }) TrackInfo(parts[1], parts[0]) else TrackInfo(title)
 }
 
-fun entries(group: String) = stations.indices.filter {
-    val st = stations[it]
+fun entries(group: String, catalog: List<Station> = stations) = catalog.indices.filter {
+    val st = catalog[it]
     st.group == group || (group == PT && st.path == "smooth.aac")
 }
 
 val defaultFavoritePaths = builtInStations.filter { it.group == FAV }.map { it.path }
 
-fun favoriteEntries(paths: List<String>) = paths.distinct().mapNotNull { path ->
-    stations.indexOfFirst { !it.isLocal && it.path == path }.takeIf { it >= 0 }
+fun favoriteEntries(paths: List<String>, catalog: List<Station> = stations) = paths.distinct().mapNotNull { path ->
+    catalog.indexOfFirst { !it.isLocal && it.path == path }.takeIf { it >= 0 }
 }
 
 fun previousStation(index: Int) = when (index) {

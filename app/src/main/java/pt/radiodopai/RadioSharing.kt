@@ -11,7 +11,8 @@ data class SharingState(
     val directPlayback: Boolean = false,
     val playback: PlaybackInfo? = null,
     val internetRadioAddress: String = "",
-    val internetRadioStatus: String = ""
+    val internetRadioStatus: String = "",
+    val catalogSize: Int = stations.size
 )
 
 internal object RadioSharing {

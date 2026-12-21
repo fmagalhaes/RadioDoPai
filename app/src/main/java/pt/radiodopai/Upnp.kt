@@ -250,6 +250,7 @@ class MediaServer(
         decoder: FlacPcmDecoder,
         onInternetStream: () -> Unit = {},
         favoritePaths: () -> List<String> = { defaultFavoritePaths },
+        browser: VtunerBrowser? = null,
         onBrowse: () -> Unit
     ): Int {
         check(live.get())
@@ -258,7 +259,7 @@ class MediaServer(
         try {
             listener.reuseAddress = true
             listener.bind(InetSocketAddress(ip, port), 12)
-            val vtuner = VtunerCatalog("http://${ip.hostAddress}:${listener.localPort}", token, bookmarks, favoritePaths, saveBookmarks)
+            val vtuner = VtunerCatalog("http://${ip.hostAddress}:${listener.localPort}", token, bookmarks, favoritePaths, browser, saveBookmarks)
             accept(listener) { handle(it, vtuner, decoder, onInternetStream, onBrowse) }
             internetRadio = listener
             return listener.localPort
@@ -396,7 +397,7 @@ class MediaServer(
                 count += size
                 val now = System.nanoTime()
                 if (count >= 8192 && now - last > 5000000000L) {
-                    onPlayback(PlaybackInfo(station.path, track))
+                    onPlayback(PlaybackInfo(station.path, track, station.takeIf { internetStation != null && it !in stations }))
                     update("A enviar · " + station.label + if (pcm) " (LPCM)" else "")
                     last = now
                 }
@@ -407,10 +408,10 @@ class MediaServer(
                     test.inputStream().use { pcmDecoder.decode(it, ::send) }
                     if (sent) update("Teste enviado · 9 segundos (LPCM)")
                 } else {
-                    feed.readFlac(station, metadata) { input -> pcmDecoder.decode(input, ::send) }
+                    feed.readFlac(station, metadata, directoryStation = true) { input -> pcmDecoder.decode(input, ::send) }
                 }
             } else {
-                feed.transmit(station, metadata) { bytes, size -> send(station.mime, bytes, size) }
+                feed.transmit(station, metadata, directoryStation = internetStation != null) { bytes, size -> send(station.mime, bytes, size) }
             }
             if (!sent) fail("502 Bad Gateway")
         } catch (_: Exception) {

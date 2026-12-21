@@ -300,6 +300,7 @@ class RadioService : Service() {
                         prefs.getStringSet("vtunerBookmarks", emptySet()).orEmpty().toSet(),
                         saveBookmarks = { saved -> check(prefs.edit().putStringSet("vtunerBookmarks", saved).commit()) },
                         favoritePaths = prefs::favoritePaths,
+                        browser = PioneerRadioBrowser(prefs),
                         decoder = AndroidFlacPcmDecoder,
                         onInternetStream = {
                             scope.launch {
@@ -313,7 +314,7 @@ class RadioService : Service() {
                             scope.launch {
                                 if (session === this@Session) {
                                     lastUse = SystemClock.elapsedRealtime()
-                                    RadioSharing.update { it.copy(internetRadioStatus = "Pedido Internet Radio recebido.") }
+                                    RadioSharing.update { it.copy(internetRadioStatus = "Pedido Internet Radio recebido.", catalogSize = stations.size) }
                                 }
                             }
                         }

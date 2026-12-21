@@ -99,7 +99,7 @@ internal fun PioneerScreen(
                         }
                         PioneerPage.INTERNET_RADIO -> {
                             Text("Experimental", style = typography.labelLarge, color = colors.tertiary)
-                            Text("Acede às rádios pelo menu INTERNET RADIO do Pioneer através de um proxy local. O Music Server também fica disponível.", style = typography.bodyLarge)
+                            Text("Acede às rádios guardadas e explora o Radio Browser pelo menu INTERNET RADIO do Pioneer. O Music Server também fica disponível.", style = typography.bodyLarge)
                             if (internetStatus.isNotEmpty()) {
                                 Text(internetStatus, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                             }

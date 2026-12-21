@@ -33,17 +33,19 @@ internal data class BrowserQuery(
     val country: String = "",
     val tag: String = "",
     val flacOnly: Boolean = false,
-    val popular: Boolean = true
+    val popular: Boolean = true,
+    val language: String = ""
 ) {
-    fun parameters(offset: Int) = mapOf(
+    fun parameters(offset: Int, limit: Int = PAGE_SIZE) = mapOf(
         "name" to name.trim(),
         "countrycode" to country,
         "tag" to tag.trim(),
+        "language" to language.trim(),
         "codec" to if (flacOnly) "FLAC" else "",
         "hidebroken" to "true",
         "order" to if (popular) "clickcount" else "name",
         "reverse" to popular.toString(),
-        "limit" to PAGE_SIZE.toString(),
+        "limit" to limit.toString(),
         "offset" to offset.toString()
     ).filterValues { it.isNotEmpty() }
 }
@@ -77,6 +79,9 @@ internal fun countryName(code: String): String = if (code.isBlank()) "" else Loc
 private val formatSuffix = Regex("(?:\\s|[-–·(])+?(?:(?:\\d+\\s*k(?:bps)?\\s+)?(?:flac|mp3|aac\\+?)(?:\\s+\\d+\\s*k(?:bps)?)?)\\)?$", RegexOption.IGNORE_CASE)
 private fun displayName(name: String) = name.trim().replace(Regex("\\s+"), " ").replace(formatSuffix, "").trim().ifEmpty { name.trim() }
 private fun normalizedName(name: String) = displayName(name).lowercase(Locale.ROOT)
+
+// Local broadcasters often include their FM frequency in directory names.
+private fun portugueseRadioName(name: String) = normalizedName(name).replace(Regex("\\s+\\d{2,3}[.,]\\d(?:\\s*mhz|\\s*fm)?$"), "").trim()
 
 private fun webAddress(value: String): String? = runCatching {
     val uri = URI(value.trim())
@@ -136,15 +141,21 @@ internal data class BrowserPage(val radios: List<BrowserRadio>, val nextOffset: 
 internal object RadioBrowser {
     private val mirrors = listOf("de1.api.radio-browser.info", "de2.api.radio-browser.info", "all.api.radio-browser.info")
 
-    private fun search(parameters: Map<String, String>): JSONArray {
+    private fun search(parameters: Map<String, String>): JSONArray = request("stations/search", parameters)
+
+    internal fun pioneerRequest(endpoint: String, parameters: Map<String, String>): JSONArray =
+        request(endpoint, parameters, pioneer = true)
+
+    private fun request(endpoint: String, parameters: Map<String, String>, pioneer: Boolean = false): JSONArray {
+        require(endpoint in setOf("stations/search", "stations/byuuid", "countries", "tags", "languages"))
         val query = parameters.entries.joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, "UTF-8")}" }
         var failure: Exception? = null
-        for (mirror in mirrors) {
+        for (mirror in if (pioneer) mirrors.take(2) else mirrors) {
             try {
-                val connection = URL("https://$mirror/json/stations/search?$query").openConnection() as HttpURLConnection
+                val connection = URL("https://$mirror/json/$endpoint?$query").openConnection() as HttpURLConnection
                 try {
-                    connection.connectTimeout = 5000
-                    connection.readTimeout = 8000
+                    connection.connectTimeout = if (pioneer) 3000 else 5000
+                    connection.readTimeout = if (pioneer) 4500 else 8000
                     connection.instanceFollowRedirects = false
                     connection.setRequestProperty("User-Agent", "RadioDoPai/0.3 (Android)")
                     connection.setRequestProperty("Accept", "application/json")
@@ -208,11 +219,11 @@ private fun streamKey(address: String): String = runCatching {
 private fun matchingStation(key: String, candidates: List<Station>): Station? {
     val sources = candidates.map { streamKey(it.source) }.toSet()
     val paths = candidates.map { it.path }.toSet()
-    val portugueseNames = candidates.filter { it.group == PT }.map { normalizedName(it.name) }.toSet()
+    val portugueseNames = candidates.filter { it.group == PT }.map { portugueseRadioName(it.name) }.toSet()
     return importedRadios.firstOrNull { it.key == key }?.preferred ?: stations.firstOrNull { station ->
         val sameSource = stationFormats(station).any { it.path in paths || streamKey(it.source) in sources }
         val curatedPortuguese = !station.isImported && (station.group == PT || station.path == "smooth.aac")
-        val sameName = curatedPortuguese && normalizedName(station.name) in portugueseNames
+        val sameName = curatedPortuguese && portugueseRadioName(station.name) in portugueseNames
         !station.isLocal && (sameSource || sameName)
     }
 }

@@ -124,14 +124,15 @@ fun RadioScreen(
     discovery: @Composable ((() -> Unit, () -> Unit) -> Unit)? = null,
     onOpenBrowser: () -> Unit = {},
     onCloseBrowser: () -> Unit = {},
-    directPlayback: Boolean = false
+    directPlayback: Boolean = false,
+    catalog: List<Station> = stations
 ) {
     var destination by rememberSaveable { mutableStateOf(RadioDestination.LISTEN) }
     var visited by rememberSaveable { mutableStateOf(arrayListOf(RadioDestination.LISTEN.name)) }
     var pioneerPage by rememberSaveable { mutableStateOf(PioneerPage.OVERVIEW) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     val stateHolder = rememberSaveableStateHolder()
-    val station = stations[selected]
+    val station = catalog[selected]
     val focus = LocalFocusManager.current
     fun navigate(target: RadioDestination) {
         if (target == RadioDestination.PIONEER && destination == target) pioneerPage = PioneerPage.OVERVIEW
@@ -229,6 +230,7 @@ fun RadioScreen(
                                                     favorites,
                                                     onFavoriteChanged,
                                                     onFavoriteMoved,
+                                                    catalog = catalog,
                                                     onSelect = {
                                                         onStationSelected(it)
                                                         if (directPlayback || pioneerPlayback != null || phonePlayback != null) {
@@ -432,7 +434,7 @@ internal fun TrackDetails(details: NowPlayingDetails, showStation: String? = nul
 
 @Composable
 internal fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false) {
-    val station = allStreams().find { it.path == playback.streamPath } ?: return
+    val station = allStreams().find { it.path == playback.streamPath } ?: playback.station ?: return
     if (station.isLocal) return
     val details = nowPlayingDetails(station, playback)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

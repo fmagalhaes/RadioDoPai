@@ -69,6 +69,7 @@ internal fun RadioCatalogScreen(
     favorites: List<String>,
     onFavoriteChanged: (Int, Boolean) -> Unit,
     onFavoriteMoved: (Int, Int) -> Unit,
+    catalog: List<Station>,
     onSelect: (Int) -> Unit
 ) {
     var group by rememberSaveable { mutableStateOf(FAV) }
@@ -100,7 +101,7 @@ internal fun RadioCatalogScreen(
     }
     val list: @Composable () -> Unit = {
         key(group, query) {
-            CatalogStationList(group, query, selected, favorites, onFavoriteChanged, onFavoriteMoved, onSelect)
+            CatalogStationList(group, query, selected, favorites, onFavoriteChanged, onFavoriteMoved, catalog, onSelect)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -129,6 +130,7 @@ private fun CatalogStationList(
     favorites: List<String>,
     onFavoriteChanged: (Int, Boolean) -> Unit,
     onFavoriteMoved: (Int, Int) -> Unit,
+    catalog: List<Station>,
     onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -137,12 +139,11 @@ private fun CatalogStationList(
     val drag = remember(listState) { FavoriteDragState(listState) }
     val edge = with(LocalDensity.current) { 64.dp.toPx() }
     val maxStep = with(LocalDensity.current) { 12.dp.toPx() }
-    val catalog = stations
     val indices = remember(catalog, favorites, group, query) {
         val search = query.trim()
         when (group) {
-            FAV -> favoriteEntries(favorites)
-            PT -> entries(PT)
+            FAV -> favoriteEntries(favorites, catalog)
+            PT -> entries(PT, catalog)
             else -> catalog.indices.filter { !catalog[it].isLocal }
         }.filter { catalog[it].name.contains(search, ignoreCase = true) || catalog[it].description.contains(search, ignoreCase = true) }
     }

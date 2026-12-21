@@ -3,6 +3,7 @@ package pt.radiodopai
 import java.io.InputStream
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -40,21 +41,58 @@ internal data class VtunerRequest(val path: String, val query: Map<String, Strin
 
 internal data class VtunerResponse(val body: String, val status: String = "200 OK", val redirect: String? = null)
 
+internal const val BROWSER_RESULT_LIMIT = 200
+
+internal enum class VtunerCategoryType(val path: String, val title: String, val limit: Int) {
+    COUNTRY("country", "Países", 300),
+    GENRE("genre", "Géneros", 1000),
+    LANGUAGE("language", "Idiomas", 300)
+}
+
+internal data class VtunerCategory(val key: String, val title: String, val stationCount: Int)
+
+internal data class VtunerBrowserFilter(
+    val country: String = "",
+    val genre: String = "",
+    val language: String = "",
+    val name: String = "",
+    val flacOnly: Boolean = false,
+    val offset: Int = 0
+)
+
+internal data class VtunerBrowserPage(val stations: List<Station>, val nextOffset: Int? = null)
+
+internal val browserStationPath = Regex("rb-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.(flac|mp3|aac)")
+
+internal fun vtunerStationId(path: String): String = "MS_" + MessageDigest.getInstance("MD5")
+    .digest(path.toByteArray(Charsets.UTF_8)).take(6).joinToString("") { "%02X".format(it) }
+
+internal interface VtunerBrowser {
+    fun categories(type: VtunerCategoryType): List<VtunerCategory>
+    fun radios(filter: VtunerBrowserFilter): VtunerBrowserPage
+    fun resolveId(id: String): Station?
+    fun resolve(path: String): Station?
+    fun save(station: Station): Station
+}
+
 internal class VtunerCatalog(
     val base: String,
     private val token: String,
     bookmarks: Set<String>,
     private val favoritePaths: () -> List<String> = { defaultFavoritePaths },
+    private val browser: VtunerBrowser? = null,
     private val saveBookmarks: (Set<String>) -> Unit
 ) {
     private val radios get() = stations.filterNot { it.isLocal }
     private val byId get() = stations.associateBy(::stationId)
-    private var saved = bookmarks.intersect(radios.map { it.path }.toSet())
+    @Volatile private var saved = bookmarks.intersect(radios.map { it.path }.toSet())
 
-    private fun stationId(station: Station): String = "MS_" + MessageDigest.getInstance("MD5")
-        .digest(station.path.toByteArray(Charsets.UTF_8)).take(6).joinToString("") { "%02X".format(it) }
+    private fun stationId(station: Station): String = vtunerStationId(station.path)
 
-    private fun station(id: String?) = byId[id?.replaceFirst("MSB", "MS_")]
+    private fun station(id: String?): Station? {
+        val canonical = id?.replaceFirst("MSB", "MS_") ?: return null
+        return byId[canonical] ?: runCatching { browser?.resolveId(canonical) }.getOrNull()
+    }
 
     private fun page(items: List<String>, query: Map<String, String> = emptyMap()): VtunerResponse {
         val first = (query["start"] ?: query["startitems"])?.toLongOrNull()?.coerceAtLeast(1) ?: 1L
@@ -70,7 +108,7 @@ internal class VtunerCatalog(
     }
 
     private fun directory(title: String, path: String, count: Int): String {
-        val url = esc("$base$path?ytuner=true")
+        val url = esc("$base$path${if ('?' in path) '&' else '?'}ytuner=true")
         return "<Item><ItemType>Dir</ItemType><Title>${esc(title)}</Title><UrlDir>$url</UrlDir>" +
             "<UrlDirBackUp>$url</UrlDirBackUp><DirCount>$count</DirCount></Item>"
     }
@@ -99,14 +137,111 @@ internal class VtunerCatalog(
 
     private fun display(message: String) = page(listOf("<Item><ItemType>Display</ItemType><Display>${esc(message)}</Display></Item>"))
 
-    fun audio(request: VtunerRequest): Station? = if (request.local) stations.find { audioPath(it) == request.path } else null
+    fun audio(request: VtunerRequest): Station? {
+        if (!request.local) return null
+        stations.find { audioPath(it) == request.path }?.let { return it }
+        val filename = request.path.removePrefix("/ytuner/audio/")
+        if (!request.path.startsWith("/ytuner/audio/")) return null
+        val path = if (filename.endsWith(".pcm")) filename.removeSuffix(".pcm") + ".flac" else filename
+        if (!browserStationPath.matches(path) || filename.endsWith(".flac")) return null
+        return runCatching { browser?.resolve(path)?.takeIf { it.isImported && it.path == path } }.getOrNull()
+    }
 
-    @Synchronized
+    private fun browserPage(request: VtunerRequest, source: VtunerBrowser): VtunerResponse? {
+        val path = request.path.trimEnd('/')
+        val lower = path.lowercase(Locale.ROOT)
+        val q = request.query
+        val root = "/ytuner/radiobrowser"
+        fun results(filter: VtunerBrowserFilter): VtunerResponse {
+            val offset = q["offset"]?.toIntOrNull()?.coerceIn(0, Int.MAX_VALUE - BROWSER_RESULT_LIMIT) ?: 0
+            val result = source.radios(filter.copy(offset = offset))
+            val items = result.stations.distinctBy { it.path }.map { item(it) }
+            val next = result.nextOffset?.takeIf { it > offset }?.let {
+                val encoded = URI(null, null, path, null).toASCIIString()
+                val search = filter.name.takeIf(String::isNotEmpty)?.let { term -> "&search=${URLEncoder.encode(term, "UTF-8")}" }.orEmpty()
+                directory("Mais resultados", "$encoded?offset=$it$search", BROWSER_RESULT_LIMIT + 1)
+            }
+            val entries = items + listOfNotNull(next)
+            return if (entries.isEmpty()) display("Sem rádios compatíveis") else page(entries, q)
+        }
+        if (lower == root || (lower.startsWith("/setupapp/") && lower.endsWith("/navxml.asp"))) {
+            return page(
+                VtunerCategoryType.entries.map { directory(it.title, "$root/${it.path}", it.limit) } +
+                    listOf(directory("Mais ouvidas", "$root/popular", BROWSER_RESULT_LIMIT + 1), directory("FLAC", "$root/flac", BROWSER_RESULT_LIMIT + 1)),
+                q
+            )
+        }
+        if (lower == "$root/popular") return results(VtunerBrowserFilter())
+        if (lower == "$root/flac") return results(VtunerBrowserFilter(flacOnly = true))
+        if (lower == "/ytuner/search" || (lower.startsWith("/setupapp/") && lower.endsWith("/search.asp"))) {
+            val term = q["search"].orEmpty().trim().take(100)
+            if (q["ssearchtype"] == "3") return station(q["id"] ?: term)?.let { page(listOf(item(it))) } ?: display("Estação indisponível")
+            return if (term.length < 2) display("Introduz o nome da rádio") else results(VtunerBrowserFilter(name = term))
+        }
+        for (type in VtunerCategoryType.entries) {
+            val prefix = "$root/${type.path}"
+            if (lower == prefix) {
+                val categories = source.categories(type)
+                return if (categories.isEmpty()) {
+                    display("Sem categorias disponíveis")
+                } else {
+                    page(
+                        categories.map { category ->
+                            val encoded = URI(null, null, "/${category.key}", null).toASCIIString().removePrefix("/")
+                            directory(category.title, "$prefix/$encoded", category.stationCount.coerceIn(1, BROWSER_RESULT_LIMIT + 1))
+                        },
+                        q
+                    )
+                }
+            }
+            if (lower.startsWith("$prefix/")) {
+                val key = path.substring(prefix.length + 1).takeIf { it.isNotBlank() && it.length <= 100 } ?: return display("Categoria indisponível")
+                val filter = when (type) {
+                    VtunerCategoryType.COUNTRY -> VtunerBrowserFilter(country = key.uppercase(Locale.ROOT))
+                    VtunerCategoryType.GENRE -> VtunerBrowserFilter(genre = key)
+                    VtunerCategoryType.LANGUAGE -> VtunerBrowserFilter(language = key)
+                }
+                return results(filter)
+            }
+        }
+        return null
+    }
+
+    private fun saveBookmark(selected: Station, action: String?): VtunerResponse {
+        val station = if (action == "add" && selected !in stations) {
+            try {
+                requireNotNull(browser).save(selected)
+            } catch (_: Exception) {
+                return display("Não foi possível guardar a emissão")
+            }
+        } else {
+            selected
+        }
+        synchronized(this) {
+            val next = when (action) {
+                "add" -> saved + station.path
+                "del" -> saved - station.path
+                else -> return display("Pedido inválido")
+            }
+            saveBookmarks(next)
+            saved = next
+        }
+        return display(if (action == "add") "Marcador guardado" else "Marcador removido")
+    }
+
     fun respond(request: VtunerRequest): VtunerResponse? {
         val path = request.path.lowercase(Locale.ROOT).trimEnd('/')
         val q = request.query
-        val favorites = favoriteEntries(favoritePaths()).map { stations[it] }
-        val portugal = entries(PT).map { stations[it] }
+        if (browser != null && (path.startsWith("/ytuner/radiobrowser") || path == "/ytuner/search" || path.endsWith("/navxml.asp") || path.endsWith("/search.asp"))) {
+            return try {
+                browserPage(request, browser)
+            } catch (_: Exception) {
+                display("Radio Browser indisponível")
+            }
+        }
+        val catalog = stations
+        val favorites = favoriteEntries(favoritePaths(), catalog).map { catalog[it] }
+        val portugal = entries(PT, catalog).map { catalog[it] }
         val bookmarked = radios.filter { it.path in saved }
         fun list(items: List<Station>, bookmark: Boolean = false) = page(items.map { item(it, bookmark) }, q)
         return when {
@@ -114,7 +249,8 @@ internal class VtunerCatalog(
                 if (q["token"] == "0") {
                     VtunerResponse("<EncryptedToken>${esc(token)}</EncryptedToken>")
                 } else {
-                    page(listOf(directory("Rádio do Pai", "/ytuner/mystations", 4), directory("Marcadores", "/ytuner/bookmark", bookmarked.size)), q)
+                    val menus = listOf(directory("Rádio do Pai", "/ytuner/mystations", 4), directory("Marcadores", "/ytuner/bookmark", bookmarked.size))
+                    page(if (browser == null) menus else menus + directory("Radio Browser", "/ytuner/radiobrowser", 5), q)
                 }
             }
             path == "/ytuner/mystations" -> page(
@@ -138,14 +274,7 @@ internal class VtunerCatalog(
             path.startsWith("/setupapp/") && path.endsWith("/favxml.asp") -> {
                 val selected = station(q["id"])
                 if (selected == null || selected.isLocal) return display("Estação indisponível")
-                val next = when (q["fav"]) {
-                    "add" -> saved + selected.path
-                    "del" -> saved - selected.path
-                    else -> return display("Pedido inválido")
-                }
-                saveBookmarks(next)
-                saved = next
-                display(if (q["fav"] == "add") "Marcador guardado" else "Marcador removido")
+                saveBookmark(selected, q["fav"])
             }
             path == "/ytuner/play" -> station(q["id"])?.let { VtunerResponse("", "302 Found", streamUrl(it)) }
             path.startsWith("/setupapp/") && path.endsWith("/func/dynamod.asp") -> display("Escolhe uma rádio na lista Rádio do Pai")
