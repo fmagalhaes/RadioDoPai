@@ -51,7 +51,7 @@ class RadioViewModelTest {
 
     @Test
     fun allStationsAndFormatsHaveLogosAndProviderMetadataIsParsed() {
-        for (station in stations.filterNot { it.isLocal }) {
+        for (station in stations.filterNot { it.isLocal || it.isImported }) {
             val logo = stationLogoResource(station)
             assertNotEquals(R.drawable.ondas, logo)
             for (stream in stationFormats(station)) assertEquals(logo, stationLogoResource(stream))

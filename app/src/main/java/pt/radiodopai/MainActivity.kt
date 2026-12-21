@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val state by model.uiState.collectAsStateWithLifecycle()
+            val browser by model.browserState.collectAsStateWithLifecycle()
             RadioTheme {
                 RadioScreen(
                     selected = state.selected,
@@ -47,6 +48,11 @@ class MainActivity : ComponentActivity() {
                     favorites = state.favorites,
                     onFavoriteChanged = model::setFavorite,
                     onFavoriteMoved = model::moveFavorite,
+                    discovery = {
+                        BrowserSheet(browser, model::searchBrowser, model::addBrowserRadio, it)
+                    },
+                    onOpenBrowser = model::openBrowser,
+                    onCloseBrowser = model::closeBrowser,
                     onStationSelected = model::chooseStation,
                     onFormatSelected = model::chooseFormat,
                     onPlayPioneer = { request(PLAY) },

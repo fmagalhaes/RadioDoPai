@@ -2,10 +2,12 @@ package pt.radiodopai
 
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.util.zip.GZIPInputStream
 
@@ -135,11 +137,32 @@ class IcyAudioStream(input: InputStream, private val interval: Int, private val 
     override fun close() = source.close()
 }
 
+// Only public HTTP(S) sources may be added from an external directory.
+internal fun publicStreamUrl(url: URL): Boolean = url.protocol in listOf("http", "https") &&
+    url.userInfo == null && url.ref == null && url.host.isNotBlank() &&
+    runCatching {
+        InetAddress.getAllByName(url.host).all { address ->
+            val bytes = address.address
+            val first = bytes[0].toInt() and 255
+            val second = bytes[1].toInt() and 255
+            !address.isAnyLocalAddress && !address.isLoopbackAddress && !address.isLinkLocalAddress &&
+                !address.isSiteLocalAddress && !address.isMulticastAddress &&
+                (
+                    if (bytes.size == 4) {
+                        first in 1..223 && !(first == 100 && second in 64..127) && !(first == 169 && second == 254)
+                    } else {
+                        first and 0xe0 == 0x20
+                    }
+                    )
+        }
+    }.getOrDefault(false)
+
 class Feed(private val connections: MutableSet<HttpURLConnection>, private val active: () -> Boolean) {
-    private fun <T> read(url: URL, hls: Boolean = false, metadata: ((String) -> Unit)? = null, task: (InputStream) -> T): T {
+    private fun <T> read(url: URL, hls: Boolean = false, metadata: ((String) -> Unit)? = null, publicSource: Boolean = false, task: (InputStream) -> T): T {
         var current = url
         repeat(5) {
             if (!active()) throw InterruptedIOException()
+            if (publicSource) require(publicStreamUrl(current))
             val c = current.openConnection() as HttpURLConnection
             connections.add(c)
             try {
@@ -154,7 +177,15 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                     val next = URL(current, requireNotNull(c.getHeaderField("Location")))
                     val classical = next.toExternalForm() == classicalHttpSource(url.toExternalForm())
                     val stw = url.host == "playerservices.streamtheworld.com" && next.host.endsWith(".live.streamtheworld.com")
-                    require(next.userInfo == null && (classical || (next.protocol == "https" && (next.host == url.host || stw))))
+                    require(
+                        next.userInfo == null && (
+                            if (publicSource) {
+                                next.protocol == "https" || (current.protocol == "http" && next.protocol == "http")
+                            } else {
+                                classical || (next.protocol == "https" && (next.host == url.host || stw))
+                            }
+                            )
+                    )
                     current = next
                 } else {
                     require(c.responseCode == 200)
@@ -182,18 +213,72 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
         throw IOException("Demasiados redirecionamentos")
     }
 
+    // Examine the incoming audio with the same framing code used by the Pioneer.
+    internal fun probe(station: Station) {
+        require(station.isImported && !station.isHls)
+        val done = IOException("Amostra recebida")
+        val sample = ByteArrayOutputStream()
+        val limit = 2 * 1024 * 1024
+        val deadline = System.nanoTime() + 20_000_000_000L
+        fun confirmed(): Boolean {
+            if (sample.size() < 8192) return false
+            if (station.format != "FLAC") return true
+            val bytes = sample.toByteArray()
+            require(bytes[4].toInt() and 127 == 0 && bytes[5].toInt() == 0 && bytes[6].toInt() == 0 && bytes[7].toInt() == 34)
+            var offset = 4
+            while (offset + 4 <= bytes.size) {
+                val last = bytes[offset].toInt() and 128 != 0
+                val size = ((bytes[offset + 1].toInt() and 255) shl 16) + ((bytes[offset + 2].toInt() and 255) shl 8) + (bytes[offset + 3].toInt() and 255)
+                offset += 4 + size
+                if (offset > bytes.size - 8192) return false
+                if (last) {
+                    require(bytes[offset].toInt() == -1 && bytes[offset + 1].toInt() and 254 == 248)
+                    return true
+                }
+            }
+            return false
+        }
+        try {
+            read(URL(station.source), publicSource = true) { input ->
+                // Bound reads even for sources that send metadata indefinitely.
+                val bounded = object : FilterInputStream(input) {
+                    private var received = 0
+                    private fun checkRead() {
+                        require(active() && System.nanoTime() < deadline && received < limit)
+                    }
+                    override fun read(): Int {
+                        checkRead()
+                        return super.read().also { if (it >= 0) received++ }
+                    }
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        checkRead()
+                        return super.read(buffer, offset, minOf(length, limit - received)).also { if (it > 0) received += it }
+                    }
+                }
+                relay(bounded, station.mime) { bytes, size ->
+                    require(sample.size() + size <= limit)
+                    sample.write(bytes, 0, size)
+                    if (confirmed()) throw done
+                }
+            }
+        } catch (e: IOException) {
+            if (e !== done) throw e
+        }
+        require(confirmed())
+    }
+
     internal fun readFlac(station: Station, metadata: (String) -> Unit, decode: (InputStream) -> Unit) {
         require(station in stations && station.format == "FLAC" && !station.isLocal)
         val source = URL(station.source)
         var opened = false
         try {
-            read(source, metadata = metadata) { input ->
+            read(source, metadata = metadata, publicSource = station.isImported) { input ->
                 opened = true
                 decode(input)
             }
         } catch (e: Exception) {
             if (opened || !active()) throw e
-            read(source, task = decode)
+            read(source, publicSource = station.isImported, task = decode)
         }
     }
 
@@ -203,7 +288,7 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
         if (!st.isHls) {
             var started = false
             try {
-                read(url, metadata = metadata) { input ->
+                read(url, metadata = metadata, publicSource = st.isImported) { input ->
                     relay(input, st.mime) { bytes, size ->
                         started = true
                         send(bytes, size)
@@ -213,7 +298,7 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                 // Some servers reject ICY negotiation. Retry the same audio source
                 // without metadata only before any audio has been sent.
                 if (metadata == null || started || !active()) throw e
-                read(url) { relay(it, st.mime, send) }
+                read(url, publicSource = st.isImported) { relay(it, st.mime, send) }
             }
             return
         }

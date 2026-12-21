@@ -1,0 +1,75 @@
+package pt.radiodopai
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class RadioBrowserScreenTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun opensDiscoveryFiltersAndSelectsRadio() {
+        val stream = BrowserStream(
+            "12345678-0000-0000-0000-000000000001",
+            "Jazz Exemplo",
+            "https://example.com/flac",
+            "FLAC",
+            800,
+            "PT",
+            "example.com",
+            ""
+        )
+        val radio = browserRadios(listOf(stream)).single()
+        var query: BrowserQuery? = null
+        var selected: BrowserRadio? = null
+        compose.setContent {
+            var state by remember { mutableStateOf(BrowserUiState(radios = listOf(radio), searched = true)) }
+            RadioTheme {
+                RadioScreen(
+                    selected = 0,
+                    stream = stations.first(),
+                    status = "Pronto",
+                    detail = "",
+                    sharing = false,
+                    phoneState = "",
+                    onStationSelected = {},
+                    onFormatSelected = {},
+                    onPlayPioneer = {},
+                    onPlayPhone = {},
+                    onStopPhone = {},
+                    onStopSharing = {},
+                    onManual = {},
+                    discovery = { dismiss ->
+                        BrowserSheet(state, { value, _ -> query = value }, { value ->
+                            selected = value
+                            state = state.copy(added = true)
+                        }, dismiss)
+                    }
+                )
+            }
+        }
+        compose.onNodeWithText("Descobrir rádios").performScrollTo().performClick()
+        compose.onNodeWithText("FLAC", substring = false).performClick()
+        compose.onNodeWithText("Pesquisar").performClick()
+        compose.runOnIdle { assertTrue(query?.flacOnly == true) }
+        compose.onNodeWithText("Jazz Exemplo").assertIsDisplayed()
+        compose.onNodeWithText("Guardar").performClick()
+        compose.runOnIdle { assertEquals(radio, selected) }
+        compose.onNodeWithText("Fechar").assertDoesNotExist()
+    }
+}

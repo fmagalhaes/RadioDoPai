@@ -47,8 +47,8 @@ internal class VtunerCatalog(
     private val favoritePaths: () -> List<String> = { defaultFavoritePaths },
     private val saveBookmarks: (Set<String>) -> Unit
 ) {
-    private val radios = stations.filterNot { it.isLocal }
-    private val byId = stations.associateBy(::stationId)
+    private val radios get() = stations.filterNot { it.isLocal }
+    private val byId get() = stations.associateBy(::stationId)
     private var saved = bookmarks.intersect(radios.map { it.path }.toSet())
 
     private fun stationId(station: Station): String = "MS_" + MessageDigest.getInstance("MD5")
@@ -129,7 +129,7 @@ internal class VtunerCatalog(
             path == "/ytuner/mystations/favoritas" -> list(favorites)
             path == "/ytuner/mystations/portugal" -> list(portugal)
             path == "/ytuner/mystations/todas" -> list(radios)
-            path == "/ytuner/mystations/diagnostico" -> list(listOf(stations.last()))
+            path == "/ytuner/mystations/diagnostico" -> list(listOf(stations[diagnosticIndex]))
             path == "/ytuner/bookmark" -> list(bookmarked, true)
             path.startsWith("/setupapp/") && path.endsWith("/statxml.asp") -> {
                 val selected = station(q["id"])

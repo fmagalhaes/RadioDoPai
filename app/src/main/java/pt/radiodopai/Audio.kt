@@ -10,10 +10,12 @@ data class Station(
     val path: String,
     val source: String,
     val group: String,
-    val description: String = ""
+    val description: String = "",
+    val logoUrl: String = ""
 ) {
     val format get() = path.substringAfterLast('.').uppercase()
     val isLocal get() = source.isEmpty()
+    val isImported get() = path.startsWith("rb-")
     val isHls get() = source.endsWith(".m3u8")
     val mime
         get() = when (format) {
@@ -28,7 +30,7 @@ data class Station(
 const val FAV = "Favoritas"
 const val PT = "Portugal"
 const val ALL = "Todas as rádios"
-val stations = listOf(
+private val builtInStations = listOf(
     Station("Mellow Mix", "mellow.flac", "https://stream.radioparadise.com/mellow-flac", FAV, "Radio Paradise"),
     Station("Main Mix", "principal.flac", "https://stream.radioparadise.com/flac", FAV, "Radio Paradise"),
     Station("Global Mix", "global.flac", "https://stream.radioparadise.com/eclectic-flac", FAV, "Radio Paradise · antiga Eclectic Mix"),
@@ -60,6 +62,16 @@ val stations = listOf(
     Station("Sesimbra FM", "sesimbra.mp3", "http://centova.radios.pt:9444/stream/1/", PT, "103,9 MHz"),
     Station("Teste local 9 s", "teste.flac", "", "Diagnóstico")
 )
+
+// Imported entries are appended after the original catalogue, preserving its indices.
+internal data class ImportedRadio(val key: String, val streams: List<Station>) {
+    val preferred get() = streams.first()
+}
+
+@Volatile
+internal var importedRadios: List<ImportedRadio> = emptyList()
+val stations: List<Station> get() = builtInStations + importedRadios.map { it.preferred }
+val diagnosticIndex = builtInStations.lastIndex
 
 // Format sources supplied in RadioDoPai-streams.json (2026-12-20).
 // JB Radio 2 publishes its AAC stream, but both formats returned HTTP 503 in the latest check.
@@ -145,14 +157,16 @@ val alternativeStreams = mapOf(
         "mp3" to "https://playerservices.streamtheworld.com/api/livestream-redirect/MEGA_HITS.mp3"
     )
 ).mapValues { (path, formats) ->
-    val preferred = stations.single { it.path == path }
+    val preferred = builtInStations.single { it.path == path }
     formats.map { (format, source) ->
         preferred.copy(path = "${path.substringBeforeLast('.')}-alternative.$format", source = source)
     }
 }
 
-fun stationFormats(station: Station): List<Station> = listOf(station) + alternativeStreams[station.path].orEmpty()
-fun allStreams(): List<Station> = stations + alternativeStreams.values.flatten()
+fun stationFormats(station: Station): List<Station> = importedRadios.firstOrNull { it.preferred.path == station.path }?.streams
+    ?: (listOf(station) + alternativeStreams[station.path].orEmpty())
+
+fun allStreams(): List<Station> = builtInStations + alternativeStreams.values.flatten() + importedRadios.flatMap { it.streams }
 
 fun Station.canonicalPath() = stations.firstOrNull { this in stationFormats(it) }?.path ?: path
 
@@ -171,7 +185,7 @@ fun entries(group: String) = stations.indices.filter {
     st.group == group || (group == PT && st.path == "smooth.aac")
 }
 
-val defaultFavoritePaths = entries(FAV).map { stations[it].path }
+val defaultFavoritePaths = builtInStations.filter { it.group == FAV }.map { it.path }
 
 fun favoriteEntries(paths: List<String>) = paths.distinct().mapNotNull { path ->
     stations.indexOfFirst { !it.isLocal && it.path == path }.takeIf { it >= 0 }

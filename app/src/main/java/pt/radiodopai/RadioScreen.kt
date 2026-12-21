@@ -124,7 +124,10 @@ fun RadioScreen(
     internetRadioStatus: String = "",
     favorites: List<String> = defaultFavoritePaths,
     onFavoriteChanged: (Int, Boolean) -> Unit = { _, _ -> },
-    onFavoriteMoved: (Int, Int) -> Unit = { _, _ -> }
+    onFavoriteMoved: (Int, Int) -> Unit = { _, _ -> },
+    discovery: @Composable ((() -> Unit) -> Unit)? = null,
+    onOpenBrowser: () -> Unit = {},
+    onCloseBrowser: () -> Unit = {}
 ) {
     val station = stations[selected]
     val colors = MaterialTheme.colorScheme
@@ -202,8 +205,18 @@ fun RadioScreen(
                                 Text("Portugal", style = typography.titleMedium)
                             }
                         }
-                        TextButton(onClick = { dialog = ALL }, modifier = Modifier.fillMaxWidth()) {
-                            Text(ALL, style = typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { dialog = ALL }, modifier = Modifier.weight(1f)) {
+                                Text(ALL, style = typography.titleMedium)
+                            }
+                            if (discovery != null) {
+                                TextButton(onClick = {
+                                    onOpenBrowser()
+                                    dialog = "discovery"
+                                }, modifier = Modifier.weight(1f)) {
+                                    Text("Descobrir rádios", style = typography.titleMedium)
+                                }
+                            }
                         }
                         Button(
                             onClick = onPlayPioneer,
@@ -285,7 +298,7 @@ fun RadioScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            onStationSelected(stations.lastIndex)
+                            onStationSelected(diagnosticIndex)
                             scope.launch { scroll.animateScrollTo(0) }
                         },
                         modifier = actionModifier
@@ -313,6 +326,10 @@ fun RadioScreen(
                 },
                 onDismiss = { dialog = null }
             )
+        }
+        "discovery" -> discovery?.invoke {
+            onCloseBrowser()
+            dialog = null
         }
         "internet-radio" -> AlertDialog(
             onDismissRequest = { dialog = null },
@@ -362,9 +379,18 @@ private fun FavoriteButton(station: Station, favorite: Boolean, onChange: (Boole
 }
 
 @Composable
-private fun StationLogo(station: Station, modifier: Modifier = Modifier) {
+internal fun StationLogo(station: Station, modifier: Modifier = Modifier) {
     Surface(modifier = modifier, shape = MaterialTheme.shapes.medium, color = Color(0xFFF1F1F1)) {
-        Image(painterResource(stationLogoResource(station)), contentDescription = null, modifier = Modifier.padding(4.dp), contentScale = ContentScale.Fit)
+        val remoteLogo by produceState<android.graphics.Bitmap?>(null, station.logoUrl) {
+            value = null
+            value = station.logoUrl.takeIf { it.isNotBlank() }?.let { NowPlaying.radioLogo(it) }
+        }
+        val bitmap = remoteLogo
+        if (bitmap == null) {
+            Image(painterResource(stationLogoResource(station)), contentDescription = null, modifier = Modifier.padding(4.dp), contentScale = ContentScale.Fit)
+        } else {
+            Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+        }
     }
 }
 
@@ -445,7 +471,7 @@ private fun BoxScope.SystemBarProtection(surface: Color = MaterialTheme.colorSch
 }
 
 // Keep unused list scroll and fling movement from reaching the sheet's dismissal gesture.
-private object StationListScrollConnection : NestedScrollConnection {
+internal object StationListScrollConnection : NestedScrollConnection {
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = Offset(0f, available.y)
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity(0f, available.y)
@@ -596,7 +622,7 @@ private fun StationSheet(
 
 @Composable
 @Suppress("DEPRECATION")
-private fun SheetSystemBars(surface: Color) {
+internal fun SheetSystemBars(surface: Color) {
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window ?: return
     SideEffect {

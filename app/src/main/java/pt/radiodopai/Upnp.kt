@@ -59,7 +59,7 @@ fun xml(data: ByteArray): Element {
 fun Element.value(tag: String) = getElementsByTagNameNS("*", tag).item(0)?.textContent?.trim().orEmpty()
 
 class Catalog(val base: String, val testLength: Int) {
-    private val itemList = stations.mapIndexed { i, st ->
+    private fun items(catalogue: List<Station>) = catalogue.mapIndexed { i, st ->
         val number = (i + 1).toString().padStart(2, '0')
         val attr = if (st.source.isEmpty()) " size=\"$testLength\" duration=\"0:00:09.000\"" else ""
         """<item id="${st.path}" parentID="0" restricted="1"><dc:title>$number ${
@@ -70,8 +70,9 @@ class Catalog(val base: String, val testLength: Int) {
     }
 
     fun meta(st: Station): String {
-        val index = stations.indexOf(st)
-        if (index >= 0) return didlStart + itemList[index] + "</DIDL-Lite>"
+        val catalogue = stations
+        val index = catalogue.indexOf(st)
+        if (index >= 0) return didlStart + items(catalogue)[index] + "</DIDL-Lite>"
         require(st in allStreams())
         return didlStart + """<item id="${st.path}" parentID="0" restricted="1"><dc:title>${esc(st.label)}</dc:title>""" +
             """<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="http-get:*:${st.mime}:*">""" +
@@ -83,9 +84,12 @@ class Catalog(val base: String, val testLength: Int) {
         val op = (0 until body.length).map { body.item(it) }.filterIsInstance<Element>().first()
         val name = op.localName
         require(kind == cd || kind == cm)
+        val catalogue = stations
+        val updateId = catalogue.size - diagnosticIndex
         val args = when (name) {
             "Browse" -> {
                 require(kind == cd)
+                val itemList = items(catalogue)
                 val oid = op.value("ObjectID")
                 val meta = op.value("BrowseFlag") == "BrowseMetadata"
                 val items = when {
@@ -93,7 +97,7 @@ class Catalog(val base: String, val testLength: Int) {
                         """<container id="0" parentID="-1" restricted="1" childCount="${itemList.size}"><dc:title>Radio do Pai Android</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>"""
                     )
 
-                    meta -> listOfNotNull(itemList.getOrNull(stations.indexOfFirst { it.path == oid }))
+                    meta -> listOfNotNull(itemList.getOrNull(catalogue.indexOfFirst { it.path == oid }))
                     oid == "0" -> itemList
                     else -> emptyList()
                 }
@@ -101,12 +105,12 @@ class Catalog(val base: String, val testLength: Int) {
                 val count = op.value("RequestedCount").toIntOrNull()?.takeIf { it > 0 } ?: items.size
                 val page = items.drop(start).take(count)
                 val result = didlStart + page.joinToString("") + "</DIDL-Lite>"
-                "<Result>${esc(result)}</Result><NumberReturned>${page.size}</NumberReturned><TotalMatches>${items.size}</TotalMatches><UpdateID>1</UpdateID>"
+                "<Result>${esc(result)}</Result><NumberReturned>${page.size}</NumberReturned><TotalMatches>${items.size}</TotalMatches><UpdateID>$updateId</UpdateID>"
             }
 
             "GetSearchCapabilities" -> "<SearchCaps/>"
             "GetSortCapabilities" -> "<SortCaps>dc:title</SortCaps>"
-            "GetSystemUpdateID" -> "<Id>1</Id>"
+            "GetSystemUpdateID" -> "<Id>$updateId</Id>"
             "GetProtocolInfo" -> "<Source>http-get:*:audio/mpeg:*,http-get:*:audio/flac:*,http-get:*:audio/aac:*</Source><Sink/>"
             "GetCurrentConnectionIDs" -> "<ConnectionIDs>0</ConnectionIDs>"
             "GetCurrentConnectionInfo" ->

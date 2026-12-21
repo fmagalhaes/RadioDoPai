@@ -86,6 +86,7 @@ internal fun matchingDeezerAlbum(json: JSONObject, track: TrackInfo): Pair<Strin
 
 internal object NowPlaying {
     private val covers = LruCache<TrackInfo, AlbumArtwork>(12)
+    private val radioLogos = LruCache<String, Bitmap>(40)
     private val misses = LruCache<TrackInfo, Long>(64)
     private val lookup = Mutex()
 
@@ -116,6 +117,12 @@ internal object NowPlaying {
                 covers.put(track, artwork)
             }
             artwork
+        }
+    }
+
+    suspend fun radioLogo(address: String): Bitmap? = withContext(Dispatchers.IO) {
+        radioLogos.get(address) ?: safely {
+            decodeImage(download(address, 512 * 1024, ::publicStreamUrl))?.also { radioLogos.put(address, it) }
         }
     }
 
