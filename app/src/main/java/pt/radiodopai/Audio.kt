@@ -27,6 +27,7 @@ data class Station(
 // One preferred stream per station. Alternatives require an explicit choice.
 const val FAV = "Favoritas"
 const val PT = "Portugal"
+const val ALL = "Todas as rádios"
 val stations = listOf(
     Station("Mellow Mix", "mellow.flac", "https://stream.radioparadise.com/mellow-flac", FAV, "Radio Paradise"),
     Station("Main Mix", "principal.flac", "https://stream.radioparadise.com/flac", FAV, "Radio Paradise"),
@@ -168,6 +169,12 @@ fun streamTrack(station: Station, text: String?): TrackInfo? {
 fun entries(group: String) = stations.indices.filter {
     val st = stations[it]
     st.group == group || (group == PT && st.path == "smooth.aac")
+}
+
+val defaultFavoritePaths = entries(FAV).map { stations[it].path }
+
+fun favoriteEntries(paths: List<String>) = paths.distinct().mapNotNull { path ->
+    stations.indexOfFirst { !it.isLocal && it.path == path }.takeIf { it >= 0 }
 }
 
 fun previousStation(index: Int) = when (index) {

@@ -44,6 +44,7 @@ internal class VtunerCatalog(
     val base: String,
     private val token: String,
     bookmarks: Set<String>,
+    private val favoritePaths: () -> List<String> = { defaultFavoritePaths },
     private val saveBookmarks: (Set<String>) -> Unit
 ) {
     private val radios = stations.filterNot { it.isLocal }
@@ -104,7 +105,7 @@ internal class VtunerCatalog(
     fun respond(request: VtunerRequest): VtunerResponse? {
         val path = request.path.lowercase(Locale.ROOT).trimEnd('/')
         val q = request.query
-        val favorites = entries(FAV).map { stations[it] }
+        val favorites = favoriteEntries(favoritePaths()).map { stations[it] }
         val portugal = entries(PT).map { stations[it] }
         val bookmarked = radios.filter { it.path in saved }
         fun list(items: List<Station>, bookmark: Boolean = false) = page(items.map { item(it, bookmark) }, q)

@@ -14,19 +14,28 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
@@ -164,6 +173,26 @@ class RadioScreenTest {
         compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<String>(), commands) }
         compose.onNodeWithText("Ouvir no Pioneer").performClick()
+        compose.onNodeWithText("Portugal").performClick()
+        compose.onNodeWithText("Rádios portuguesas").assertIsDisplayed()
+        val sheet = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle) and hasAnyAncestor(isDialog()))
+        val dialogBounds = compose.onNode(isDialog()).fetchSemanticsNode().boundsInWindow
+        val sheetBounds = sheet.fetchSemanticsNode().boundsInWindow
+        assertEquals(dialogBounds.bottom, sheetBounds.bottom, 2f)
+        val stationList = compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
+        stationList.performTouchInput { swipeDown() }
+        compose.onNodeWithText("Rádios portuguesas").assertIsDisplayed()
+        stationList.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 160f) }
+        stationList.performTouchInput { swipeDown() }
+        compose.onNodeWithText("Rádios portuguesas").assertIsDisplayed()
+        compose.onNodeWithText("Smooth FM 103.0").assertIsDisplayed()
+        compose.onNodeWithText("Rádios portuguesas").performTouchInput {
+            swipe(start = center, end = center + Offset(0f, sheetBounds.height * 0.65f), durationMillis = 400)
+        }
+        compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Portugal").performClick()
+        pressBack()
+        compose.onNodeWithText("Rádios portuguesas").assertDoesNotExist()
         compose.onNodeWithText("Portugal").performClick()
         compose.onNodeWithText("Sesimbra FM").performScrollTo().performClick()
         compose.onNodeWithText("Formato: MP3").assertIsDisplayed()

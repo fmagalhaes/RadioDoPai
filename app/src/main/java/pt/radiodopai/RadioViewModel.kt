@@ -17,7 +17,8 @@ data class RadioUiState(
     val stream: Station,
     val sharing: SharingState,
     val phoneStatus: String,
-    val phonePlayback: PlaybackInfo? = null
+    val phonePlayback: PlaybackInfo? = null,
+    val favorites: List<String> = defaultFavoritePaths
 )
 
 class RadioViewModel(
@@ -26,14 +27,15 @@ class RadioViewModel(
 ) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences(PREFS, 0)
     private val selection = MutableStateFlow(restoreSelection())
+    private val favorites = MutableStateFlow(prefs.favoritePaths())
     private val phone = PhonePlaybackController(application, viewModelScope)
 
-    val uiState = combine(selection, RadioSharing.state, phone.status, phone.playback) { (selected, stream), sharing, phoneStatus, phonePlayback ->
-        RadioUiState(selected, stream, sharing, phoneStatus, phonePlayback)
+    val uiState = combine(selection, RadioSharing.state, phone.status, phone.playback, favorites) { (selected, stream), sharing, phoneStatus, phonePlayback, saved ->
+        RadioUiState(selected, stream, sharing, phoneStatus, phonePlayback, saved)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
-        RadioUiState(selection.value.first, selection.value.second, RadioSharing.state.value, phone.status.value)
+        RadioUiState(selection.value.first, selection.value.second, RadioSharing.state.value, phone.status.value, favorites = favorites.value)
     )
 
     private fun restoreSelection(): Pair<Int, Station> {
@@ -63,6 +65,25 @@ class RadioViewModel(
         selection.value = index to stream
         savedStateHandle["selectedFormatPath"] = stream.path
         updatePlayback()
+    }
+
+    fun setFavorite(index: Int, favorite: Boolean) {
+        val station = stations.getOrNull(index)?.takeUnless { it.isLocal } ?: return
+        val current = prefs.favoritePaths()
+        val next = if (favorite) (current + station.path).distinct() else current - station.path
+        prefs.saveFavoritePaths(next)
+        favorites.value = next
+    }
+
+    fun moveFavorite(fromIndex: Int, toIndex: Int) {
+        val current = prefs.favoritePaths()
+        val from = current.indexOf(stations.getOrNull(fromIndex)?.path)
+        val to = current.indexOf(stations.getOrNull(toIndex)?.path)
+        if (from < 0 || to < 0 || from == to) return
+        val reordered = current.toMutableList()
+        reordered.add(to, reordered.removeAt(from))
+        prefs.saveFavoritePaths(reordered)
+        favorites.value = reordered
     }
 
     private fun updatePlayback() {

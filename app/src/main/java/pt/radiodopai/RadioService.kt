@@ -299,6 +299,7 @@ class RadioService : Service() {
                         token,
                         prefs.getStringSet("vtunerBookmarks", emptySet()).orEmpty().toSet(),
                         saveBookmarks = { saved -> check(prefs.edit().putStringSet("vtunerBookmarks", saved).commit()) },
+                        favoritePaths = prefs::favoritePaths,
                         decoder = AndroidFlacPcmDecoder,
                         onInternetStream = {
                             scope.launch {

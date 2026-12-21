@@ -245,6 +245,7 @@ class MediaServer(
         saveBookmarks: (Set<String>) -> Unit,
         decoder: FlacPcmDecoder,
         onInternetStream: () -> Unit = {},
+        favoritePaths: () -> List<String> = { defaultFavoritePaths },
         onBrowse: () -> Unit
     ): Int {
         check(live.get())
@@ -253,7 +254,7 @@ class MediaServer(
         try {
             listener.reuseAddress = true
             listener.bind(InetSocketAddress(ip, port), 12)
-            val vtuner = VtunerCatalog("http://${ip.hostAddress}:${listener.localPort}", token, bookmarks, saveBookmarks)
+            val vtuner = VtunerCatalog("http://${ip.hostAddress}:${listener.localPort}", token, bookmarks, favoritePaths, saveBookmarks)
             accept(listener) { handle(it, vtuner, decoder, onInternetStream, onBrowse) }
             internetRadio = listener
             return listener.localPort

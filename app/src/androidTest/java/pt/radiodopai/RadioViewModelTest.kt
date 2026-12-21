@@ -5,12 +5,20 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -30,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +77,96 @@ class RadioViewModelTest {
             )
         assertEquals("Álbum" to "https://cdn-images.dzcdn.net/a.jpg", matchingDeezerAlbum(search, TrackInfo("Faixa", "Artista")))
         assertNull(matchingDeezerAlbum(search, TrackInfo("Faixa", "Artista", "Álbum diferente")))
+    }
+
+    @Test
+    fun favoritesAreSavedByStationAndCanBeEditedWithoutChangingSelection() {
+        val prefs = compose.activity.getSharedPreferences(PREFS, 0)
+        val remembered = prefs.getString("lastPath", null)
+        val saved = prefs.getStringSet(FAVORITE_PATHS, null)?.toSet()
+        val savedOrder = prefs.getString(FAVORITE_ORDER, null)
+        try {
+            compose.runOnIdle {
+                prefs.edit().remove(FAVORITE_PATHS).remove(FAVORITE_ORDER).apply()
+                assertEquals(defaultFavoritePaths, prefs.favoritePaths())
+                val model = ViewModelProvider(compose.activity)[RadioViewModel::class.java]
+                model.chooseStation(0)
+                model.chooseFormat(stationFormats(stations.first())[1])
+                stations.indices.forEach { model.setFavorite(it, false) }
+                model.setFavorite(stations.lastIndex, true)
+                assertEquals(emptyList<String>(), prefs.favoritePaths())
+            }
+            compose.onNodeWithContentDescription("Adicionar Mellow Mix às favoritas").performClick()
+            compose.runOnIdle { assertEquals(listOf("mellow.flac"), prefs.favoritePaths()) }
+            compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
+            compose.onNodeWithText("Favoritas").performClick()
+            compose.onNode(hasContentDescription("Remover Mellow Mix das favoritas") and hasAnyAncestor(isDialog())).performClick()
+            compose.onNodeWithText("Ainda não tens rádios favoritas.", substring = true).assertIsDisplayed()
+            compose.onNode(hasText(ALL) and hasAnyAncestor(isDialog())).performClick()
+            compose.onNodeWithText("Ainda não tens rádios favoritas.", substring = true).assertDoesNotExist()
+            compose.onNodeWithContentDescription("Adicionar Sesimbra FM às favoritas").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Remover Sesimbra FM das favoritas").assertIsDisplayed()
+            compose.onNodeWithText("Fechar").performClick()
+            compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(listOf("sesimbra.mp3"), prefs.favoritePaths())
+                val model = ViewModelProvider(compose.activity)[RadioViewModel::class.java]
+                assertEquals("mellow-alternative.aac", model.uiState.value.stream.path)
+                assertEquals(listOf("sesimbra.mp3"), model.uiState.value.favorites)
+            }
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("Favoritas").performClick()
+            compose.onNodeWithText("Sesimbra FM").assertIsDisplayed()
+            compose.onNodeWithText("Sesimbra FM").performClick()
+            compose.onNodeWithText("Formato: MP3").assertIsDisplayed()
+        } finally {
+            prefs.edit().putString("lastPath", remembered).putStringSet(FAVORITE_PATHS, saved).putString(FAVORITE_ORDER, savedOrder).commit()
+        }
+    }
+
+    @Test
+    fun favoritesCanBeReorderedByDraggingAndRetainTheirOrder() {
+        val prefs = compose.activity.getSharedPreferences(PREFS, 0)
+        val saved = prefs.getStringSet(FAVORITE_PATHS, null)?.toSet()
+        val savedOrder = prefs.getString(FAVORITE_ORDER, null)
+        val remembered = prefs.getString("lastPath", null)
+        val initial = listOf("mellow.flac", "principal.flac", "global.flac")
+        val reordered = listOf("principal.flac", "global.flac", "mellow.flac")
+        try {
+            compose.runOnIdle {
+                prefs.edit().putStringSet(FAVORITE_PATHS, initial.reversed().toSet()).remove(FAVORITE_ORDER).apply()
+                assertEquals(initial, prefs.favoritePaths())
+                val model = ViewModelProvider(compose.activity)[RadioViewModel::class.java]
+                model.chooseStation(0)
+                model.setFavorite(0, true)
+            }
+            compose.onNodeWithText("Favoritas").performClick()
+            val source = compose.onNodeWithContentDescription("Reordenar Mellow Mix")
+            val target = compose.onNodeWithContentDescription("Reordenar Global Mix")
+            val distance = target.fetchSemanticsNode().boundsInRoot.center.y - source.fetchSemanticsNode().boundsInRoot.center.y
+            source.performTouchInput {
+                swipe(start = center, end = center + Offset(0f, distance), durationMillis = 600)
+            }
+            compose.runOnIdle { assertEquals(reordered, prefs.favoritePaths()) }
+            assertTrue(
+                compose.onNodeWithContentDescription("Reordenar Mellow Mix").fetchSemanticsNode().boundsInRoot.top >
+                    compose.onNodeWithContentDescription("Reordenar Global Mix").fetchSemanticsNode().boundsInRoot.top
+            )
+            compose.onNodeWithText("Fechar").performClick()
+            compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("Favoritas").performClick()
+            compose.runOnIdle {
+                val model = ViewModelProvider(compose.activity)[RadioViewModel::class.java]
+                assertEquals(reordered, model.uiState.value.favorites)
+                assertEquals(0, model.uiState.value.selected)
+                model.setFavorite(1, false)
+                model.setFavorite(1, true)
+                assertEquals(listOf("global.flac", "mellow.flac", "principal.flac"), prefs.favoritePaths())
+            }
+        } finally {
+            prefs.edit().putString("lastPath", remembered).putStringSet(FAVORITE_PATHS, saved).putString(FAVORITE_ORDER, savedOrder).commit()
+        }
     }
 
     @Test

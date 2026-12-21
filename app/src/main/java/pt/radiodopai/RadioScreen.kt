@@ -1,8 +1,10 @@
 package pt.radiodopai
 
 import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,36 +28,59 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -64,7 +90,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.Wallpapers
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -90,7 +121,10 @@ fun RadioScreen(
     phonePlayback: PlaybackInfo? = null,
     onInternetRadio: () -> Unit = {},
     internetRadioAddress: String = "",
-    internetRadioStatus: String = ""
+    internetRadioStatus: String = "",
+    favorites: List<String> = defaultFavoritePaths,
+    onFavoriteChanged: (Int, Boolean) -> Unit = { _, _ -> },
+    onFavoriteMoved: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val station = stations[selected]
     val colors = MaterialTheme.colorScheme
@@ -121,7 +155,10 @@ fun RadioScreen(
                     colors = CardDefaults.cardColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Estação selecionada", style = typography.labelLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Estação selecionada", Modifier.weight(1f), style = typography.labelLarge)
+                            if (!station.isLocal) FavoriteButton(station, station.path in favorites) { onFavoriteChanged(selected, it) }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             StationLogo(station, Modifier.size(72.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -130,10 +167,12 @@ fun RadioScreen(
                                     style = typography.headlineMedium,
                                     fontWeight = FontWeight.Medium
                                 )
-                                Text(
-                                    if (station.isLocal) "9 segundos" else station.description.ifBlank { station.group },
-                                    style = typography.bodyLarge
-                                )
+                                val description = if (station.isLocal) {
+                                    "9 segundos"
+                                } else {
+                                    station.description.ifBlank { station.group.takeIf { it != FAV || station.path in favorites }.orEmpty() }
+                                }
+                                if (description.isNotBlank()) Text(description, style = typography.bodyLarge)
                             }
                         }
                         if (stationFormats(station).size > 1) {
@@ -162,6 +201,9 @@ fun RadioScreen(
                             ) {
                                 Text("Portugal", style = typography.titleMedium)
                             }
+                        }
+                        TextButton(onClick = { dialog = ALL }, modifier = Modifier.fillMaxWidth()) {
+                            Text(ALL, style = typography.titleMedium)
                         }
                         Button(
                             onClick = onPlayPioneer,
@@ -257,15 +299,21 @@ fun RadioScreen(
     }
 
     when (val currentDialog = dialog) {
-        FAV, PT -> StationDialog(
-            group = currentDialog,
-            selected = selected,
-            onSelect = {
-                onStationSelected(it)
-                dialog = null
-            },
-            onDismiss = { dialog = null }
-        )
+        FAV, PT, ALL -> key(currentDialog) {
+            StationSheet(
+                group = currentDialog,
+                selected = selected,
+                favorites = favorites,
+                onFavoriteChanged = onFavoriteChanged,
+                onFavoriteMoved = onFavoriteMoved,
+                onAllStations = { dialog = ALL },
+                onSelect = {
+                    onStationSelected(it)
+                    dialog = null
+                },
+                onDismiss = { dialog = null }
+            )
+        }
         "internet-radio" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("Configurar Internet Radio") },
@@ -288,6 +336,27 @@ fun RadioScreen(
                 dialog = null
             },
             onDismiss = { dialog = null }
+        )
+    }
+}
+
+@Composable
+private fun FavoriteButton(station: Station, favorite: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FilledIconToggleButton(
+        checked = favorite,
+        onCheckedChange = onChange,
+        colors = IconButtonDefaults.filledIconToggleButtonColors(
+            containerColor = Color.Transparent,
+            contentColor = colors.onSurfaceVariant,
+            checkedContainerColor = colors.primary,
+            checkedContentColor = colors.onPrimary
+        )
+    ) {
+        Icon(
+            painter = if (favorite) rememberVectorPainter(Icons.Filled.Star) else painterResource(R.drawable.ic_star_outline),
+            contentDescription = if (favorite) "Remover ${station.name} das favoritas" else "Adicionar ${station.name} às favoritas",
+            modifier = Modifier.size(28.dp)
         )
     }
 }
@@ -342,15 +411,14 @@ private fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false
 }
 
 @Composable
-private fun BoxScope.SystemBarProtection() {
+private fun BoxScope.SystemBarProtection(surface: Color = MaterialTheme.colorScheme.surface, protectTop: Boolean = true) {
     val density = LocalDensity.current
     val insets = WindowInsets.safeDrawing
     val top = with(density) { insets.getTop(this).toDp() }
     val bottom = with(density) { insets.getBottom(this).toDp() }
-    val surface = MaterialTheme.colorScheme.surface
     val fade = 16.dp
 
-    if (top > 0.dp) {
+    if (protectTop && top > 0.dp) {
         Spacer(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + fade)
                 .background(
@@ -376,51 +444,170 @@ private fun BoxScope.SystemBarProtection() {
     }
 }
 
+// Keep unused list scroll and fling movement from reaching the sheet's dismissal gesture.
+private object StationListScrollConnection : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity(0f, available.y)
+}
+
 @Composable
-private fun StationDialog(group: String, selected: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
+@OptIn(ExperimentalMaterial3Api::class)
+private fun StationSheet(
+    group: String,
+    selected: Int,
+    favorites: List<String>,
+    onFavoriteChanged: (Int, Boolean) -> Unit,
+    onFavoriteMoved: (Int, Int) -> Unit,
+    onAllStations: () -> Unit,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    val drag = remember(scroll) { FavoriteDragState(scroll) }
+    val edge = with(LocalDensity.current) { 64.dp.toPx() }
+    val maxStep = with(LocalDensity.current) { 12.dp.toPx() }
+    val indices = when (group) {
+        FAV -> favoriteEntries(favorites)
+        PT -> entries(PT)
+        else -> stations.indices.filter { !stations[it].isLocal }
+    }
+    fun close(action: () -> Unit) {
+        scope.launch {
+            sheetState.hide()
+            if (!sheetState.isVisible) action()
+        }
+    }
+    LaunchedEffect(drag.activeIndex) {
+        while (drag.activeIndex != null) {
+            delay(16)
+            val amount = drag.scrollAmount(edge, maxStep)
+            if (amount != 0f) scroll.scrollBy(amount)
+        }
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (group == PT) "Rádios portuguesas" else "Favoritas") },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup()) {
-                for (index in entries(group)) {
-                    val station = stations[index]
-                    ListItem(
-                        headlineContent = { Text(station.name, style = typography.titleMedium) },
-                        supportingContent = if (station.description.isNotBlank()) {
-                            { Text(station.description) }
-                        } else {
-                            null
-                        },
-                        trailingContent = {
-                            Surface(
-                                color = if (station.format == "FLAC") colors.primary else colors.secondaryContainer,
-                                contentColor = if (station.format == "FLAC") colors.onPrimary else colors.onSecondaryContainer,
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Text(station.format, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = typography.labelMedium)
-                            }
-                        },
-                        leadingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                RadioButton(selected = index == selected, onClick = null)
-                                StationLogo(station, Modifier.size(40.dp))
-                            }
-                        },
-                        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerHigh),
-                        modifier = Modifier.selectable(selected = index == selected, role = Role.RadioButton, onClick = { onSelect(index) })
-                    )
-                }
-                if (group == FAV) {
-                    Text("Emissões encerradas", Modifier.padding(top = 16.dp), style = typography.titleSmall)
-                    Text("Chill Out Zone · 2024\nMcIntosh Music · 2023", style = typography.bodyMedium)
-                }
+        modifier = Modifier.fillMaxHeight(),
+        sheetState = sheetState,
+        sheetMaxWidth = Dp.Unspecified,
+        shape = RectangleShape,
+        containerColor = colors.surfaceContainerHigh,
+        dragHandle = {
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                BottomSheetDefaults.DragHandle()
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Fechar") } }
-    )
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+    ) {
+        SheetSystemBars(colors.surfaceContainerHigh)
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(if (group == PT) "Rádios portuguesas" else group, Modifier.weight(1f), style = typography.headlineSmall)
+                    TextButton(onClick = { close(onDismiss) }) {
+                        Text("Fechar")
+                    }
+                }
+                if (group == FAV) {
+                    TextButton(onClick = { close(onAllStations) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text(ALL) }
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().nestedScroll(StationListScrollConnection).verticalScroll(scroll)
+                        .selectableGroup().padding(horizontal = 12.dp)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                ) {
+                    if (group == FAV && indices.isEmpty()) {
+                        Text("Ainda não tens rádios favoritas. Toca na estrela junto de uma rádio para a guardar.", style = typography.bodyLarge)
+                    }
+                    for (index in indices) {
+                        val station = stations[index]
+                        key(station.path) {
+                            val dragging = drag.activeIndex == index
+                            val dropping = drag.target(indices) == index
+                            Row(
+                                modifier = Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f)
+                                    .onPlaced { coordinates ->
+                                        drag.place(index, coordinates.positionInParent().y + coordinates.size.height / 2f)
+                                    }
+                                    .graphicsLayer { translationY = drag.translation(index) }
+                                    .background(
+                                        when {
+                                            dragging -> colors.secondaryContainer
+                                            dropping -> colors.primaryContainer
+                                            else -> colors.surfaceContainerHigh
+                                        }
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ListItem(
+                                    headlineContent = { Text(station.name, style = typography.titleMedium) },
+                                    supportingContent = if (station.description.isNotBlank()) {
+                                        { Text(station.description) }
+                                    } else {
+                                        null
+                                    },
+                                    trailingContent = {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Surface(
+                                                color = if (station.format == "FLAC") colors.primary else colors.secondaryContainer,
+                                                contentColor = if (station.format == "FLAC") colors.onPrimary else colors.onSecondaryContainer,
+                                                shape = MaterialTheme.shapes.small
+                                            ) {
+                                                Text(station.format, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = typography.labelMedium)
+                                            }
+                                            FavoriteButton(station, station.path in favorites) { onFavoriteChanged(index, it) }
+                                        }
+                                    },
+                                    leadingContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            RadioButton(selected = index == selected, onClick = null)
+                                            StationLogo(station, Modifier.size(40.dp))
+                                        }
+                                    },
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    modifier = Modifier.weight(1f).selectable(selected = index == selected, role = Role.RadioButton, onClick = { close { onSelect(index) } })
+                                )
+                                if (group == FAV && indices.size > 1) {
+                                    FavoriteDragHandle(index, indices, drag, onFavoriteMoved)
+                                }
+                            }
+                        }
+                    }
+                    if (group == FAV) {
+                        Text("Emissões encerradas", Modifier.padding(top = 16.dp), style = typography.titleSmall)
+                        Text("Chill Out Zone · 2024\nMcIntosh Music · 2023", style = typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+            SystemBarProtection(surface = colors.surfaceContainerHigh, protectTop = false)
+        }
+    }
+}
+
+@Composable
+@Suppress("DEPRECATION")
+private fun SheetSystemBars(surface: Color) {
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    SideEffect {
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = surface.luminance() > 0.5f
+            isAppearanceLightNavigationBars = surface.luminance() > 0.5f
+        }
+    }
 }
 
 @Composable

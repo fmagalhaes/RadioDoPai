@@ -10,6 +10,9 @@ fun main(args:Array<String>){
     check(sameLan(ip,InetAddress.getByName("127.0.0.2"),24))
     check(!sameLan(ip,InetAddress.getByName("127.0.1.1"),24))
     check(entries(FAV).size==12 && entries(PT).size==18)
+    check(defaultFavoritePaths.size == 12)
+    check(favoriteEntries(emptyList()).isEmpty())
+    check(favoriteEntries(listOf("mellow-alternative.aac", "teste.flac", "unknown", "sesimbra.mp3", "mellow.flac", "sesimbra.mp3")) == listOf(28, 0))
     check(stations.size==30 && stations.last().isLocal)
     check(entries(PT).single { stations[it].name=="Sesimbra FM" }==28)
     check(stations[28].mime=="audio/mpeg" && stations[28].path=="sesimbra.mp3")
@@ -94,11 +97,12 @@ fun main(args:Array<String>){
         val base=srv.catalog.base
         // The real proxy listener accepts Pioneer absolute-form and local origin-form HTTP.
         var bookmarks = emptySet<String>()
+        val favorites = java.util.concurrent.atomic.AtomicReference(defaultFavoritePaths)
         val busy = ServerSocket(0, 1, ip)
         busy.use {
             check(runCatching { srv.enableInternetRadio(it.localPort, "0123456789ABCDEF", bookmarks, {}, FlacPcmDecoder { _, _ -> error("unexpected decode") }, onBrowse = {}) }.isFailure)
         }
-        val proxyPort = srv.enableInternetRadio(0, "0123456789ABCDEF", bookmarks, { bookmarks = it }, FlacPcmDecoder { _, _ -> error("unexpected decode") }, onBrowse = {})
+        val proxyPort = srv.enableInternetRadio(0, "0123456789ABCDEF", bookmarks, { bookmarks = it }, FlacPcmDecoder { _, _ -> error("unexpected decode") }, favoritePaths = favorites::get, onBrowse = {})
         val proxyBase = "http://127.0.0.1:$proxyPort"
         fun request(target: String, verb: String = "GET", host: String = "127.0.0.1:$proxyPort"): Pair<String, String> {
             Socket(ip, proxyPort).use { socket ->
@@ -129,6 +133,18 @@ fun main(args:Array<String>){
         check(listOf(firstPage, secondPage, thirdPage).map { ids(it).size } == listOf(10, 10, 9))
         val allIds = ids(firstPage) + ids(secondPage) + ids(thirdPage)
         check(allIds.distinct().size == 29 && allIds.all { it.matches(Regex("MS_[0-9A-F]{12}")) })
+        favorites.set(listOf("sesimbra.mp3"))
+        val customFavorites = menu("/ytuner/mystations/favoritas")
+        check(customFavorites.value("ItemCount") == "1")
+        check(ids(customFavorites) == listOf(allIds.last()))
+        check(customFavorites.value("StationName") == "Sesimbra FM MP3")
+        favorites.set(listOf("sesimbra.mp3", "mellow.flac", "principal.flac"))
+        check(ids(menu("/ytuner/mystations/favoritas")) == listOf(allIds.last(), allIds.first(), allIds[1]))
+        check(ids(menu("/ytuner/mystations/favoritas?start=2&howmany=1")) == listOf(allIds.first()))
+        favorites.set(emptyList())
+        check(menu("/ytuner/mystations/favoritas").value("ItemCount") == "0")
+        check(menu("/ytuner/mystations/portugal").value("ItemCount") == "18")
+        check(ids(menu("/ytuner/mystations/todas")) == allIds)
         check(ids(menu("/ytuner/mystations/todas?startitems=999&enditems=1000")).isEmpty())
         check(firstPage.value("StationName") == "Mellow Mix FLAC")
         check(firstPage.value("StationUrl") == "$proxyBase/ytuner/audio/mellow.pcm")
