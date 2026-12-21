@@ -18,21 +18,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeDown
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.espresso.Espresso.pressBack
@@ -51,17 +50,19 @@ class RadioScreenTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun contentScrollsBehindSystemBarsWithSafeFirstAndLastItems() {
+    fun navigationAndContentRespectSystemBars() {
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
+        var phone by mutableStateOf<PlaybackInfo?>(null)
         compose.setContent {
             RadioTheme {
                 RadioScreen(
                     selected = 0,
                     stream = stations.first(),
                     status = "Liga o N-30 e usa a rede Wi-Fi de casa.",
-                    detail = "Pioneer N-30",
+                    detail = "",
                     sharing = false,
                     phoneState = "Telemóvel · sem reprodução",
+                    phonePlayback = phone,
                     onStationSelected = {},
                     onFormatSelected = {},
                     onPlayPioneer = {},
@@ -73,28 +74,55 @@ class RadioScreenTest {
             }
         }
 
-        val (insets, windowHeight) = compose.runOnIdle {
+        val (insets, windowHeight, windowWidth) = compose.runOnIdle {
             val decor = compose.activity.window.decorView
             val safeInsets = checkNotNull(ViewCompat.getRootWindowInsets(decor))
                 .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            safeInsets to decor.height
-        }
-
-        val scroll = compose.onNode(hasScrollAction())
-        val viewport = scroll.fetchSemanticsNode().boundsInWindow
-        if (insets.top > 0) {
-            assertTrue(viewport.top < insets.top)
-        }
-        if (insets.bottom > 0) {
-            assertTrue(viewport.bottom > windowHeight - insets.bottom)
+            Triple(safeInsets, decor.height, decor.width)
         }
         val heading = compose.onNodeWithText("Rádio do Pai").fetchSemanticsNode().boundsInWindow
         assertTrue(heading.top >= insets.top)
-
-        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100000f) }
-        val lastButton = compose.onNodeWithText("Teste local de 9 segundos").fetchSemanticsNode().boundsInWindow
-        assertTrue(lastButton.bottom <= windowHeight - insets.bottom)
-        compose.onNodeWithText("Teste local de 9 segundos").assertIsDisplayed()
+        val appBarBounds = compose.onNodeWithTag("screen-top-app-bar").fetchSemanticsNode().boundsInWindow
+        val listen = compose.onNodeWithTag("nav-LISTEN").fetchSemanticsNode().boundsInWindow
+        val radios = compose.onNodeWithTag("nav-RADIOS").fetchSemanticsNode().boundsInWindow
+        val pioneer = compose.onNodeWithTag("nav-PIONEER").fetchSemanticsNode().boundsInWindow
+        listOf(listen, radios, pioneer).forEach {
+            assertTrue(it.bottom <= windowHeight - insets.bottom)
+            assertTrue(it.left >= insets.left && it.right <= windowWidth - insets.right)
+        }
+        val density = compose.activity.resources.displayMetrics.density
+        if ((windowWidth - insets.left - insets.right) / density >= 600) {
+            assertTrue(listen.top < radios.top && radios.top < pioneer.top)
+            assertTrue(heading.left >= listen.right)
+        } else {
+            assertTrue(listen.left < radios.left && radios.left < pioneer.left)
+            assertTrue(heading.bottom <= listen.top)
+        }
+        compose.onNodeWithTag("nav-RADIOS").performClick()
+        compose.onNodeWithText("Rádios guardadas").assertIsDisplayed()
+        assertEquals(appBarBounds, compose.onNodeWithTag("screen-top-app-bar").fetchSemanticsNode().boundsInWindow)
+        if ((windowWidth - insets.left - insets.right) / density < 600) {
+            val catalogBottom = compose.onNodeWithTag("catalog-list").fetchSemanticsNode().boundsInWindow.bottom
+            val navigationTop = compose.onNodeWithTag("bottom-navigation").fetchSemanticsNode().boundsInWindow.top
+            assertEquals(navigationTop, catalogBottom, 1f)
+        }
+        compose.runOnIdle { phone = PlaybackInfo(stations.first().path) }
+        val catalogBottom = compose.onNodeWithTag("catalog-list").fetchSemanticsNode().boundsInWindow.bottom
+        val playerBounds = compose.onNodeWithTag("playback-summary").fetchSemanticsNode().boundsInWindow
+        assertEquals(playerBounds.top, catalogBottom, 1f)
+        if ((windowWidth - insets.left - insets.right) / density < 600) {
+            val navigationTop = compose.onNodeWithTag("bottom-navigation").fetchSemanticsNode().boundsInWindow.top
+            assertEquals(navigationTop, playerBounds.bottom, 1f)
+        }
+        compose.runOnIdle { phone = null }
+        compose.onNodeWithTag("nav-PIONEER").performClick()
+        compose.onNodeWithText("Pioneer N-30").assertIsDisplayed()
+        assertEquals(appBarBounds, compose.onNodeWithTag("screen-top-app-bar").fetchSemanticsNode().boundsInWindow)
+        compose.onNodeWithText("Diagnóstico").performScrollTo().performClick()
+        assertEquals(appBarBounds, compose.onNodeWithTag("screen-top-app-bar").fetchSemanticsNode().boundsInWindow)
+        compose.onNodeWithText("Teste local de 9 segundos").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        compose.onNodeWithText("Pioneer N-30").assertIsDisplayed()
     }
 
     @Test
@@ -145,64 +173,80 @@ class RadioScreenTest {
         compose.setContent {
             var selected by remember { mutableIntStateOf(0) }
             var stream by remember { mutableStateOf(stations.first()) }
+            var sharing by remember { mutableStateOf(false) }
+            var direct by remember { mutableStateOf(false) }
+            var phone by remember { mutableStateOf<PlaybackInfo?>(null) }
             RadioTheme {
                 RadioScreen(
                     selected = selected,
                     stream = stream,
-                    status = "Partilha ativa",
+                    status = "Partilha pronta",
                     detail = "Pioneer N-30",
-                    sharing = true,
+                    sharing = sharing,
+                    directPlayback = direct,
                     phoneState = "Telemóvel · sem reprodução",
+                    phonePlayback = phone,
                     onStationSelected = {
                         selected = it
                         stream = stations[it]
                     },
                     onFormatSelected = { stream = it },
-                    onPlayPioneer = { commands.add("Pioneer ${stream.path}") },
-                    onPlayPhone = { commands.add("Telemóvel ${stream.path}") },
-                    onStopPhone = { commands.add("Parar telemóvel") },
-                    onStopSharing = { commands.add("Parar partilha") },
+                    onPlayPioneer = {
+                        commands.add("Pioneer ${stream.path}")
+                        sharing = true
+                        direct = true
+                    },
+                    onPlayPhone = {
+                        commands.add("Telemóvel ${stream.path}")
+                        phone = PlaybackInfo(stream.path)
+                    },
+                    onStopPhone = {
+                        commands.add("Parar telemóvel")
+                        phone = null
+                    },
+                    onStopSharing = {
+                        commands.add("Parar partilha")
+                        sharing = false
+                        direct = false
+                    },
                     onManual = { commands.add("Music Server") },
                     onInternetRadio = { commands.add("Internet Radio") }
                 )
             }
         }
-        compose.onNodeWithText("Mellow Mix").assertIsDisplayed()
-        compose.onNodeWithText("Formato: FLAC · alterar").performClick()
+        compose.onNodeWithText("Escolher rádio").assertDoesNotExist()
+        compose.onNodeWithText("Mellow Mix").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Formato: FLAC · alterar").performScrollTo().performClick()
         compose.onNodeWithText("AAC").performClick()
-        compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
+        compose.onNodeWithText("Formato: AAC · alterar").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<String>(), commands) }
-        compose.onNodeWithText("Ouvir no Pioneer").performClick()
+        compose.onNodeWithText("Ouvir no Pioneer").performScrollTo().performClick()
+        compose.onNodeWithTag("nav-RADIOS").performClick()
         compose.onNodeWithText("Portugal").performClick()
-        compose.onNodeWithText("Rádios portuguesas").assertIsDisplayed()
-        val sheet = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle) and hasAnyAncestor(isDialog()))
-        val dialogBounds = compose.onNode(isDialog()).fetchSemanticsNode().boundsInWindow
-        val sheetBounds = sheet.fetchSemanticsNode().boundsInWindow
-        assertEquals(dialogBounds.bottom, sheetBounds.bottom, 2f)
-        val stationList = compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
-        stationList.performTouchInput { swipeDown() }
-        compose.onNodeWithText("Rádios portuguesas").assertIsDisplayed()
-        stationList.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 160f) }
-        stationList.performTouchInput { swipeDown() }
-        compose.onNodeWithText("Rádios portuguesas").assertIsDisplayed()
-        compose.onNodeWithText("Smooth FM 103.0").assertIsDisplayed()
-        compose.onNodeWithText("Rádios portuguesas").performTouchInput {
-            swipe(start = center, end = center + Offset(0f, sheetBounds.height * 0.65f), durationMillis = 400)
-        }
-        compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Portugal").performClick()
-        pressBack()
-        compose.onNodeWithText("Rádios portuguesas").assertDoesNotExist()
-        compose.onNodeWithText("Portugal").performClick()
+        compose.onNodeWithText("Pesquisar rádios guardadas").performTextInput("Sesimbra")
+        compose.onNodeWithText("Pesquisar rádios guardadas").performImeAction()
         compose.onNodeWithText("Sesimbra FM").performScrollTo().performClick()
-        compose.onNodeWithText("Formato: MP3").assertIsDisplayed()
+        compose.onNodeWithTag("nav-RADIOS").assertIsSelected()
+        compose.onNodeWithText("Sesimbra FM").assertIsSelected()
+        compose.onNodeWithTag("nav-LISTEN").performClick()
+        compose.onNodeWithText("Formato: MP3").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("nav-RADIOS").performClick()
+        compose.onNodeWithText("Sesimbra").assertIsDisplayed()
+        compose.onNodeWithText("Sesimbra FM").assertIsDisplayed()
+        compose.onNodeWithTag("nav-LISTEN").performClick()
         compose.onNodeWithText("Ouvir no telemóvel").performScrollTo().performClick()
         compose.onNodeWithText("Parar no telemóvel").performScrollTo().performClick()
         compose.onNodeWithText("Parar e desligar a partilha").performScrollTo().performClick()
+        compose.onNodeWithTag("nav-PIONEER").performClick()
+        compose.onNodeWithText("Music Server").performScrollTo().performClick()
         compose.onNodeWithText("Ativar lista no Music Server").performScrollTo().performClick()
+        pressBack()
+        compose.onNodeWithText("Internet Radio").performScrollTo().performClick()
         compose.onNodeWithText("Ativar Internet Radio").performScrollTo().performClick()
+        pressBack()
+        compose.onNodeWithText("Diagnóstico").performScrollTo().performClick()
         compose.onNodeWithText("Teste local de 9 segundos").performScrollTo().performClick()
-        compose.onNodeWithText("Teste local").assertIsDisplayed()
+        compose.onNodeWithText("Teste local").performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(
                 listOf("Pioneer mellow-alternative.aac", "Telemóvel sesimbra.mp3", "Parar telemóvel", "Parar partilha", "Music Server", "Internet Radio"),
@@ -212,7 +256,99 @@ class RadioScreenTest {
     }
 
     @Test
-    fun showsTrackArtworkAndClearsItAfterStopping() {
+    fun catalogSelectionKeepsTheTabDuringPlayback() {
+        var selection by mutableIntStateOf(0)
+        var phone by mutableStateOf<PlaybackInfo?>(PlaybackInfo(stations.first().path))
+        var pioneer by mutableStateOf<PlaybackInfo?>(null)
+        var sharing by mutableStateOf(false)
+        compose.setContent {
+            RadioTheme {
+                RadioScreen(
+                    selected = selection,
+                    stream = stations[selection],
+                    status = "Pronto",
+                    detail = "",
+                    sharing = sharing,
+                    phoneState = "",
+                    phonePlayback = phone,
+                    pioneerPlayback = pioneer,
+                    onStationSelected = { selection = it },
+                    onFormatSelected = {},
+                    onPlayPioneer = {},
+                    onPlayPhone = {},
+                    onStopPhone = {},
+                    onStopSharing = {},
+                    onManual = {}
+                )
+            }
+        }
+        compose.onNodeWithTag("nav-RADIOS").performClick()
+        compose.onNodeWithText("Main Mix").performClick()
+        compose.onNodeWithTag("nav-RADIOS").assertIsSelected()
+        compose.onNodeWithText("Main Mix").assertIsSelected()
+        compose.runOnIdle {
+            phone = null
+            sharing = true
+            pioneer = PlaybackInfo(stations.first().path)
+        }
+        compose.onNodeWithText("Global Mix").performClick()
+        compose.onNodeWithTag("nav-RADIOS").assertIsSelected()
+        compose.onNodeWithText("Global Mix").assertIsSelected()
+        compose.runOnIdle { pioneer = null }
+        // A server shared for the remote control alone is not a playback session.
+        compose.onNodeWithText("Main Mix").performClick()
+        compose.onNodeWithTag("nav-LISTEN").assertIsSelected()
+        compose.onNodeWithText("Main Mix").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun favoriteDragCanReachPastTheVisibleLazyItems() {
+        val favorites = stations.filterNot { it.isLocal }.map { it.path }
+        var movedTo = -1
+        compose.setContent {
+            RadioTheme {
+                RadioScreen(
+                    selected = 0,
+                    stream = stations.first(),
+                    status = "Pronto",
+                    detail = "",
+                    sharing = false,
+                    phoneState = "",
+                    favorites = favorites,
+                    onStationSelected = {},
+                    onFormatSelected = {},
+                    onPlayPioneer = {},
+                    onPlayPhone = {},
+                    onStopPhone = {},
+                    onStopSharing = {},
+                    onManual = {},
+                    onFavoriteMoved = { _, to -> movedTo = to }
+                )
+            }
+        }
+        compose.onNodeWithTag("nav-RADIOS").performClick()
+        val source = compose.onNodeWithContentDescription("Reordenar Mellow Mix")
+        val listBounds = compose.onNodeWithTag("catalog-list").fetchSemanticsNode().boundsInRoot
+        val initialLast = compose.onAllNodes(hasContentDescription("Reordenar", substring = true)).fetchSemanticsNodes()
+            .map { it.boundsInRoot.bottom }.count { it <= listBounds.bottom } - 1
+        val distance = listBounds.bottom - source.fetchSemanticsNode().boundsInRoot.center.y - 16f
+        compose.mainClock.autoAdvance = false
+        try {
+            source.performTouchInput {
+                down(center)
+                moveTo(center + Offset(0f, distance))
+            }
+            compose.mainClock.advanceTimeBy(1400)
+            compose.onNodeWithTag("catalog-list").performTouchInput { up() }
+            compose.mainClock.advanceTimeByFrame()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle { assertTrue("Destino $movedTo, último visível inicialmente $initialLast", movedTo > initialLast) }
+    }
+
+    @Test
+    fun artworkAndPrimaryControlsKeepTheirPositionDuringPlayback() {
         val station = stations.single { it.path == "cheese.flac" }
         val artwork = ByteArrayOutputStream().also { output ->
             Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
@@ -221,7 +357,8 @@ class RadioScreenTest {
                 recycle()
             }
         }.toByteArray()
-        var playback by mutableStateOf<PlaybackInfo?>(PlaybackInfo(station.path, TrackInfo("Música de teste", "Artista de teste", "Álbum de teste", coverData = artwork)))
+        var playback by mutableStateOf<PlaybackInfo?>(null)
+        val track = TrackInfo("Música de teste", "Artista de teste", "Álbum de teste", coverData = artwork)
         compose.setContent {
             RadioTheme {
                 RadioScreen(
@@ -229,25 +366,37 @@ class RadioScreenTest {
                     stream = station,
                     status = "Partilha ativa",
                     detail = "Pioneer N-30",
-                    sharing = true,
+                    sharing = false,
                     phoneState = "Telemóvel · sem reprodução",
                     onStationSelected = {},
                     onFormatSelected = {},
                     onPlayPioneer = {},
-                    onPlayPhone = {},
-                    onStopPhone = {},
-                    onStopSharing = { playback = null },
+                    onPlayPhone = { playback = PlaybackInfo(station.path, track) },
+                    onStopPhone = { playback = null },
+                    onStopSharing = {},
                     onManual = {},
-                    pioneerPlayback = playback
+                    phonePlayback = playback
                 )
             }
         }
+        val artworkBounds = compose.onNodeWithTag("player-artwork").fetchSemanticsNode().boundsInWindow
+        val stationBounds = compose.onNodeWithText(station.name).fetchSemanticsNode().boundsInWindow
+        val controlBounds = compose.onNodeWithText("Ouvir no Pioneer").fetchSemanticsNode().boundsInWindow
+        compose.onNodeWithText("Ouvir no telemóvel").performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(hasContentDescription("Capa do álbum")).fetchSemanticsNodes().isNotEmpty() }
+        // Scroll to the top again if the smaller viewport needed scrolling to reach the phone button.
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100000f) }
+        assertEquals(artworkBounds, compose.onNodeWithTag("player-artwork").fetchSemanticsNode().boundsInWindow)
+        assertEquals(stationBounds, compose.onNodeWithText(station.name).fetchSemanticsNode().boundsInWindow)
+        assertEquals(controlBounds, compose.onNodeWithText("Ouvir no Pioneer").fetchSemanticsNode().boundsInWindow)
         compose.onNodeWithText("Música de teste").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Artista de teste").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Álbum de teste").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Capa do álbum").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Parar e desligar a partilha").performScrollTo().performClick()
+        compose.onNodeWithText("Parar no telemóvel").performScrollTo().performClick()
         compose.onNodeWithText("Música de teste").assertDoesNotExist()
         compose.onNodeWithContentDescription("Capa do álbum").assertDoesNotExist()
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100000f) }
+        assertEquals(artworkBounds, compose.onNodeWithTag("player-artwork").fetchSemanticsNode().boundsInWindow)
+        assertEquals(stationBounds, compose.onNodeWithText(station.name).fetchSemanticsNode().boundsInWindow)
     }
 }

@@ -6,10 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,17 +57,19 @@ class RadioBrowserScreenTest {
                     onStopPhone = {},
                     onStopSharing = {},
                     onManual = {},
-                    discovery = { dismiss ->
+                    discovery = { dismiss, selectedRadio ->
                         BrowserSheet(state, { value, _ -> query = value }, { value ->
                             selected = value
                             state = state.copy(added = true)
-                        }, dismiss)
+                        }, dismiss, selectedRadio)
                     }
                 )
             }
         }
-        compose.onNodeWithText("Descobrir rádios").performScrollTo().performClick()
-        compose.onNodeWithText("FLAC", substring = false).performClick()
+        compose.onNodeWithText("Rádios").performClick()
+        compose.onNodeWithText("Descobrir rádios").performClick()
+        compose.onNode(hasTestTag("screen-top-app-bar") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNode(hasText("FLAC") and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithText("Pesquisar").performClick()
         compose.runOnIdle { assertTrue(query?.flacOnly == true) }
         compose.onNodeWithText("Jazz Exemplo").assertIsDisplayed()

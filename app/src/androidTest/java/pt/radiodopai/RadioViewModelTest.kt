@@ -8,15 +8,14 @@ import android.net.NetworkCapabilities
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
@@ -96,18 +95,19 @@ class RadioViewModelTest {
                 model.setFavorite(stations.lastIndex, true)
                 assertEquals(emptyList<String>(), prefs.favoritePaths())
             }
-            compose.onNodeWithContentDescription("Adicionar Mellow Mix às favoritas").performClick()
+            compose.onNodeWithContentDescription("Adicionar Mellow Mix às favoritas").performScrollTo().performClick()
             compose.runOnIdle { assertEquals(listOf("mellow.flac"), prefs.favoritePaths()) }
-            compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
-            compose.onNodeWithText("Favoritas").performClick()
-            compose.onNode(hasContentDescription("Remover Mellow Mix das favoritas") and hasAnyAncestor(isDialog())).performClick()
+            compose.onNodeWithText("Formato: AAC · alterar").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("nav-RADIOS").performClick()
+            compose.onNodeWithContentDescription("Remover Mellow Mix das favoritas").performClick()
             compose.onNodeWithText("Ainda não tens rádios favoritas.", substring = true).assertIsDisplayed()
-            compose.onNode(hasText(ALL) and hasAnyAncestor(isDialog())).performClick()
+            compose.onNodeWithText("Todas").performClick()
             compose.onNodeWithText("Ainda não tens rádios favoritas.", substring = true).assertDoesNotExist()
-            compose.onNodeWithContentDescription("Adicionar Sesimbra FM às favoritas").performScrollTo().performClick()
+            compose.onNodeWithTag("catalog-list").performScrollToNode(hasContentDescription("Adicionar Sesimbra FM às favoritas"))
+            compose.onNodeWithContentDescription("Adicionar Sesimbra FM às favoritas").performClick()
             compose.onNodeWithContentDescription("Remover Sesimbra FM das favoritas").assertIsDisplayed()
-            compose.onNodeWithText("Fechar").performClick()
-            compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
+            compose.onNodeWithTag("nav-LISTEN").performClick()
+            compose.onNodeWithText("Formato: AAC · alterar").performScrollTo().assertIsDisplayed()
             compose.runOnIdle {
                 assertEquals(listOf("sesimbra.mp3"), prefs.favoritePaths())
                 val model = ViewModelProvider(compose.activity)[RadioViewModel::class.java]
@@ -115,10 +115,11 @@ class RadioViewModelTest {
                 assertEquals(listOf("sesimbra.mp3"), model.uiState.value.favorites)
             }
             compose.activityRule.scenario.recreate()
+            compose.onNodeWithTag("nav-RADIOS").performClick()
             compose.onNodeWithText("Favoritas").performClick()
-            compose.onNodeWithText("Sesimbra FM").assertIsDisplayed()
+            compose.onNodeWithText("Sesimbra FM").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Sesimbra FM").performClick()
-            compose.onNodeWithText("Formato: MP3").assertIsDisplayed()
+            compose.onNodeWithText("Formato: MP3").performScrollTo().assertIsDisplayed()
         } finally {
             prefs.edit().putString("lastPath", remembered).putStringSet(FAVORITE_PATHS, saved).putString(FAVORITE_ORDER, savedOrder).commit()
         }
@@ -140,7 +141,7 @@ class RadioViewModelTest {
                 model.chooseStation(0)
                 model.setFavorite(0, true)
             }
-            compose.onNodeWithText("Favoritas").performClick()
+            compose.onNodeWithTag("nav-RADIOS").performClick()
             val source = compose.onNodeWithContentDescription("Reordenar Mellow Mix")
             val target = compose.onNodeWithContentDescription("Reordenar Global Mix")
             val distance = target.fetchSemanticsNode().boundsInRoot.center.y - source.fetchSemanticsNode().boundsInRoot.center.y
@@ -152,10 +153,8 @@ class RadioViewModelTest {
                 compose.onNodeWithContentDescription("Reordenar Mellow Mix").fetchSemanticsNode().boundsInRoot.top >
                     compose.onNodeWithContentDescription("Reordenar Global Mix").fetchSemanticsNode().boundsInRoot.top
             )
-            compose.onNodeWithText("Fechar").performClick()
-            compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText("Favoritas").performClick()
+            compose.onNodeWithText("Favoritas").assertIsDisplayed()
             compose.runOnIdle {
                 val model = ViewModelProvider(compose.activity)[RadioViewModel::class.java]
                 assertEquals(reordered, model.uiState.value.favorites)
@@ -177,6 +176,8 @@ class RadioViewModelTest {
                 RadioSharing.update { SharingState(status = "Partilha de teste", active = true, internetRadioAddress = "192.168.1.42:8080", internetRadioStatus = "Internet Radio ativo") }
             }
             compose.onNodeWithText("Partilha de teste").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("nav-PIONEER").performClick()
+            compose.onNodeWithText("Internet Radio").performScrollTo().performClick()
             compose.onNodeWithText("Proxy: 192.168.1.42:8080").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Como configurar o Pioneer").performScrollTo().performClick()
             compose.onNodeWithText("Configurar Internet Radio").assertIsDisplayed()
@@ -214,6 +215,8 @@ class RadioViewModelTest {
             val reply = connection.getInputStream().use { xml(it.readBytes()) }
             assertEquals("29", reply.value("ItemCount"))
             assertEquals(10, reply.getElementsByTagName("StationId").length)
+            compose.onNodeWithTag("nav-PIONEER").performClick()
+            compose.onNodeWithText("Internet Radio").performScrollTo().performClick()
             compose.onNodeWithText("Proxy: $proxy").performScrollTo().assertIsDisplayed()
             compose.waitUntil(5000) { model.uiState.value.sharing.internetRadioStatus == "Pedido Internet Radio recebido." }
         } finally {
@@ -351,22 +354,22 @@ class RadioViewModelTest {
             compose.runOnIdle {
                 ViewModelProvider(compose.activity)[RadioViewModel::class.java].chooseStation(0)
             }
-            compose.onNodeWithText("Formato: FLAC · alterar").performClick()
+            compose.onNodeWithText("Formato: FLAC · alterar").performScrollTo().performClick()
             compose.onNodeWithText("AAC").performClick()
-            compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
+            compose.onNodeWithText("Formato: AAC · alterar").performScrollTo().assertIsDisplayed()
 
             compose.activityRule.scenario.recreate()
 
-            compose.onNodeWithText("Mellow Mix").assertIsDisplayed()
-            compose.onNodeWithText("Formato: AAC · alterar").assertIsDisplayed()
+            compose.onNodeWithText("Mellow Mix").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Formato: AAC · alterar").performScrollTo().assertIsDisplayed()
             compose.runOnIdle {
                 val model = ViewModelProvider(compose.activity)[RadioViewModel::class.java]
                 assertEquals("mellow-alternative.aac", model.uiState.value.stream.path)
                 assertFalse(model.uiState.value.sharing.active)
                 model.chooseStation(1)
             }
-            compose.onNodeWithText("Main Mix").assertIsDisplayed()
-            compose.onNodeWithText("Formato: FLAC · alterar").assertIsDisplayed()
+            compose.onNodeWithText("Main Mix").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Formato: FLAC · alterar").performScrollTo().assertIsDisplayed()
             compose.runOnIdle {
                 assertEquals(stations[1].path, prefs.getString("lastPath", null))
                 ViewModelProvider(compose.activity)[RadioViewModel::class.java].chooseStation(stations.lastIndex)

@@ -2,105 +2,101 @@ package pt.radiodopai
 
 import android.content.res.Configuration
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.Wallpapers
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+
+private enum class RadioDestination(val label: String, val icon: ImageVector) {
+    LISTEN("Ouvir", Icons.Filled.PlayArrow),
+    RADIOS("Rádios", Icons.Filled.Star),
+    PIONEER("Pioneer", Icons.Filled.Settings)
+}
 
 @Composable
 fun RadioScreen(
@@ -125,212 +121,175 @@ fun RadioScreen(
     favorites: List<String> = defaultFavoritePaths,
     onFavoriteChanged: (Int, Boolean) -> Unit = { _, _ -> },
     onFavoriteMoved: (Int, Int) -> Unit = { _, _ -> },
-    discovery: @Composable ((() -> Unit) -> Unit)? = null,
+    discovery: @Composable ((() -> Unit, () -> Unit) -> Unit)? = null,
     onOpenBrowser: () -> Unit = {},
-    onCloseBrowser: () -> Unit = {}
+    onCloseBrowser: () -> Unit = {},
+    directPlayback: Boolean = false
 ) {
-    val station = stations[selected]
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
+    var destination by rememberSaveable { mutableStateOf(RadioDestination.LISTEN) }
+    var visited by rememberSaveable { mutableStateOf(arrayListOf(RadioDestination.LISTEN.name)) }
+    var pioneerPage by rememberSaveable { mutableStateOf(PioneerPage.OVERVIEW) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
-    val actionModifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-
-    Surface(modifier = Modifier.fillMaxSize(), color = colors.surface) {
-        Box(
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxSize()
-                    .verticalScroll(scroll)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Rádio do Pai", style = typography.headlineLarge, fontWeight = FontWeight.Medium)
-                    Text(detail.ifEmpty { "Pioneer N-30" }, style = typography.bodyMedium, color = colors.onSurfaceVariant)
-                }
-                Card(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Estação selecionada", Modifier.weight(1f), style = typography.labelLarge)
-                            if (!station.isLocal) FavoriteButton(station, station.path in favorites) { onFavoriteChanged(selected, it) }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StationLogo(station, Modifier.size(72.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    if (station.isLocal) "Teste local" else station.name,
-                                    style = typography.headlineMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                val description = if (station.isLocal) {
-                                    "9 segundos"
-                                } else {
-                                    station.description.ifBlank { station.group.takeIf { it != FAV || station.path in favorites }.orEmpty() }
-                                }
-                                if (description.isNotBlank()) Text(description, style = typography.bodyLarge)
-                            }
-                        }
-                        if (stationFormats(station).size > 1) {
-                            FilledTonalButton(
-                                onClick = { dialog = "format" },
-                                modifier = actionModifier,
-                                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurface)
-                            ) {
-                                Text("Formato: ${stream.format} · alterar", style = typography.titleMedium)
-                            }
-                        } else {
-                            Text("Formato: ${stream.format}", style = typography.titleMedium)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { dialog = FAV },
-                                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onPrimaryContainer)
-                            ) {
-                                Text("Favoritas", style = typography.titleMedium)
-                            }
-                            OutlinedButton(
-                                onClick = { dialog = PT },
-                                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onPrimaryContainer)
-                            ) {
-                                Text("Portugal", style = typography.titleMedium)
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { dialog = ALL }, modifier = Modifier.weight(1f)) {
-                                Text(ALL, style = typography.titleMedium)
-                            }
-                            if (discovery != null) {
-                                TextButton(onClick = {
-                                    onOpenBrowser()
-                                    dialog = "discovery"
-                                }, modifier = Modifier.weight(1f)) {
-                                    Text("Descobrir rádios", style = typography.titleMedium)
-                                }
-                            }
-                        }
-                        Button(
-                            onClick = onPlayPioneer,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                        ) {
-                            Text("Ouvir no Pioneer", style = typography.titleLarge, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-                val current = pioneerPlayback?.takeIf { it.streamPath == stream.path } ?: phonePlayback?.takeIf { it.streamPath == stream.path }
-                if (!station.isLocal && current != null) {
-                    Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("A tocar", style = typography.titleLarge)
-                            NowPlayingPanel(current)
-                        }
-                    }
-                }
-                Card(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Pioneer · Estado da partilha", style = typography.titleLarge)
-                        Text(status, style = typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        if (pioneerPlayback != null && pioneerPlayback.streamPath != stream.path) {
-                            NowPlayingPanel(pioneerPlayback, showStation = true)
-                        }
-                        if (sharing) {
-                            FilledTonalButton(
-                                onClick = onStopSharing,
-                                modifier = actionModifier,
-                                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)
-                            ) {
-                                Text("Parar e desligar a partilha", style = typography.titleMedium)
-                            }
-                        }
-                    }
-                }
-                Card(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Telemóvel", style = typography.titleLarge)
-                        Text(phoneState, style = typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        if (phonePlayback != null && phonePlayback.streamPath != stream.path) {
-                            NowPlayingPanel(phonePlayback, showStation = true)
-                        }
-                        FilledTonalButton(onClick = onPlayPhone, modifier = actionModifier) {
-                            Text("Ouvir no telemóvel", style = typography.titleMedium)
-                        }
-                        OutlinedButton(onClick = onStopPhone, modifier = actionModifier) {
-                            Text("Parar no telemóvel", style = typography.titleMedium)
-                        }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Preferes o comando?", style = typography.titleLarge)
-                    Text("Ativa a lista e seleciona MUSIC SERVER › Radio do Pai Android no N-30. A Mellow Mix FLAC é a primeira opção.", style = typography.bodyLarge)
-                    FilledTonalButton(onClick = onManual, modifier = actionModifier) {
-                        Text("Ativar lista no Music Server", style = typography.titleMedium)
-                    }
-                    Text(
-                        "Usa apenas o Wi-Fi de casa. A lista fica acessível aos equipamentos da rede enquanto a partilha estiver ativa. Podes bloquear o ecrã. Toca em Parar quando terminares. A partilha desliga-se após 15 minutos sem utilização.",
-                        style = typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                    Text("Internet Radio (experimental)", style = typography.titleMedium)
-                    Text("Permite consultar as rádios no menu INTERNET RADIO do Pioneer através de um proxy local.", style = typography.bodyMedium)
-                    if (internetRadioStatus.isNotEmpty()) {
-                        Text(internetRadioStatus, style = typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
-                    if (internetRadioAddress.isNotEmpty()) {
-                        Text("Proxy: $internetRadioAddress", style = typography.titleMedium)
-                        TextButton(onClick = { dialog = "internet-radio" }) { Text("Como configurar o Pioneer") }
-                    } else {
-                        OutlinedButton(onClick = onInternetRadio, modifier = actionModifier) { Text("Ativar Internet Radio", style = typography.titleMedium) }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onStationSelected(diagnosticIndex)
-                            scope.launch { scroll.animateScrollTo(0) }
-                        },
-                        modifier = actionModifier
-                    ) {
-                        Text("Teste local de 9 segundos", style = typography.titleMedium)
-                    }
-                }
-            }
-            SystemBarProtection()
+    val stateHolder = rememberSaveableStateHolder()
+    val station = stations[selected]
+    val focus = LocalFocusManager.current
+    fun navigate(target: RadioDestination) {
+        if (target == RadioDestination.PIONEER && destination == target) pioneerPage = PioneerPage.OVERVIEW
+        if (destination != target) focus.clearFocus()
+        if (target.name !in visited) visited = ArrayList(visited + target.name)
+        destination = target
+    }
+    BackHandler(destination != RadioDestination.LISTEN) {
+        if (destination == RadioDestination.PIONEER && pioneerPage != PioneerPage.OVERVIEW) {
+            pioneerPage = PioneerPage.OVERVIEW
+        } else {
+            navigate(RadioDestination.LISTEN)
         }
     }
 
-    when (val currentDialog = dialog) {
-        FAV, PT, ALL -> key(currentDialog) {
-            StationSheet(
-                group = currentDialog,
-                selected = selected,
-                favorites = favorites,
-                onFavoriteChanged = onFavoriteChanged,
-                onFavoriteMoved = onFavoriteMoved,
-                onAllStations = { dialog = ALL },
-                onSelect = {
-                    onStationSelected(it)
-                    dialog = null
-                },
-                onDismiss = { dialog = null }
-            )
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Surface(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()) {
+            val rail = maxWidth >= 600.dp
+            val navigation: @Composable () -> Unit = {
+                if (rail) {
+                    NavigationRail(Modifier.fillMaxHeight()) {
+                        RadioDestination.entries.forEach { item ->
+                            NavigationRailItem(modifier = Modifier.testTag("nav-${item.name}"), selected = destination == item, onClick = {
+                                navigate(item)
+                            }, icon = { Icon(item.icon, null) }, label = { Text(item.label) })
+                        }
+                    }
+                } else {
+                    NavigationBar(Modifier.testTag("bottom-navigation")) {
+                        RadioDestination.entries.forEach { item ->
+                            NavigationBarItem(modifier = Modifier.testTag("nav-${item.name}"), selected = destination == item, onClick = {
+                                navigate(item)
+                            }, icon = { Icon(item.icon, null) }, label = { Text(item.label) })
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxSize()) {
+                if (rail) navigation()
+                Column(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                    val activeScreen = destination
+                    RadioAppBar(
+                        title = when (activeScreen) {
+                            RadioDestination.LISTEN -> "Rádio do Pai"
+                            RadioDestination.RADIOS -> "Rádios guardadas"
+                            RadioDestination.PIONEER -> pioneerPage.title
+                        },
+                        onBack = if (activeScreen == RadioDestination.PIONEER && pioneerPage != PioneerPage.OVERVIEW) {
+                            { pioneerPage = PioneerPage.OVERVIEW }
+                        } else {
+                            null
+                        },
+                        actions = {
+                            if (activeScreen == RadioDestination.RADIOS && discovery != null) {
+                                TextButton(onClick = {
+                                    focus.clearFocus()
+                                    onOpenBrowser()
+                                    dialog = "discovery"
+                                }) { Text("Descobrir rádios") }
+                            }
+                        }
+                    )
+                    val screens = RadioDestination.entries.filter { it.name in visited || it == activeScreen }
+                    val activeIndex = screens.indexOf(activeScreen)
+                    // Retain already visited destinations, measuring and exposing only the active one.
+                    Layout(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        content = {
+                            screens.forEach { screen ->
+                                key(screen) {
+                                    val active = screen == activeScreen
+                                    Box(Modifier.fillMaxSize().then(if (active) Modifier else Modifier.clearAndSetSemantics {})) {
+                                        stateHolder.SaveableStateProvider(screen.name) {
+                                            when (screen) {
+                                                RadioDestination.LISTEN -> RadioPlayerScreen(
+                                                    station = station,
+                                                    stream = stream,
+                                                    favorites = favorites,
+                                                    status = status,
+                                                    sharing = sharing,
+                                                    directPlayback = directPlayback,
+                                                    phoneState = phoneState,
+                                                    pioneerPlayback = pioneerPlayback,
+                                                    phonePlayback = phonePlayback,
+                                                    onFavoriteChanged = { onFavoriteChanged(selected, it) },
+                                                    onFormat = { dialog = "format" },
+                                                    onPlayPioneer = onPlayPioneer,
+                                                    onPlayPhone = onPlayPhone,
+                                                    onStopSharing = onStopSharing,
+                                                    onStopPhone = onStopPhone
+                                                )
+                                                RadioDestination.RADIOS -> RadioCatalogScreen(
+                                                    selected,
+                                                    favorites,
+                                                    onFavoriteChanged,
+                                                    onFavoriteMoved,
+                                                    onSelect = {
+                                                        onStationSelected(it)
+                                                        if (directPlayback || pioneerPlayback != null || phonePlayback != null) {
+                                                            focus.clearFocus()
+                                                        } else {
+                                                            navigate(RadioDestination.LISTEN)
+                                                        }
+                                                    }
+                                                )
+                                                RadioDestination.PIONEER -> PioneerScreen(
+                                                    page = pioneerPage,
+                                                    onPage = { pioneerPage = it },
+                                                    status = status,
+                                                    detail = detail,
+                                                    sharing = sharing,
+                                                    directPlayback = directPlayback,
+                                                    internetAddress = internetRadioAddress,
+                                                    internetStatus = internetRadioStatus,
+                                                    onManual = onManual,
+                                                    onInternetRadio = onInternetRadio,
+                                                    onStopSharing = onStopSharing,
+                                                    onDiagnostic = {
+                                                        onStationSelected(diagnosticIndex)
+                                                        navigate(RadioDestination.LISTEN)
+                                                    },
+                                                    onConfigure = { dialog = "internet-radio" }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ) { measurables, constraints ->
+                        val current = measurables[activeIndex].measure(constraints)
+                        layout(current.width, current.height) { current.placeRelative(0, 0) }
+                    }
+                    if (!keyboardVisible && destination != RadioDestination.LISTEN && (sharing || phonePlayback != null)) {
+                        PlaybackSummary(station, pioneerPlayback, phonePlayback, sharing) { navigate(RadioDestination.LISTEN) }
+                    }
+                    if (!rail && !keyboardVisible) {
+                        navigation()
+                    } else {
+                        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
+                    }
+                }
+            }
         }
-        "discovery" -> discovery?.invoke {
-            onCloseBrowser()
-            dialog = null
-        }
+    }
+    when (dialog) {
+        "discovery" -> discovery?.invoke(
+            {
+                onCloseBrowser()
+                dialog = null
+            },
+            {
+                onCloseBrowser()
+                dialog = null
+                navigate(RadioDestination.LISTEN)
+            }
+        )
         "internet-radio" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("Configurar Internet Radio") },
@@ -340,25 +299,46 @@ fun RadioScreen(
                         "Escolhe Use Proxy Server e indica o endereço ${internetRadioAddress.substringBefore(':')} e a porta $INTERNET_RADIO_PORT. " +
                         "Depois escolhe INTERNET RADIO › Rádio do Pai › Diagnóstico › Teste local 9 s. Usa o DNS habitual da rede. " +
                         "Quando deixares de usar este modo, escolhe Do Not Use Proxy Server no N-30. " +
-                        "As fontes FLAC são enviadas em LPCM de 16 bits se forem compatíveis. Para FLAC de maior resolução, usa MUSIC SERVER."
+                        "As fontes FLAC são enviadas em LPCM de 16 bits se forem compatíveis. Para FLAC de maior resolução, usa MUSIC SERVER.",
+                    modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Fechar") } }
         )
-        "format" -> FormatDialog(
-            station = station,
-            stream = stream,
-            onSelect = {
-                onFormatSelected(it)
-                dialog = null
-            },
-            onDismiss = { dialog = null }
-        )
+        "format" -> FormatDialog(station, stream, onSelect = {
+            onFormatSelected(it)
+            dialog = null
+        }, onDismiss = { dialog = null })
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FavoriteButton(station: Station, favorite: Boolean, onChange: (Boolean) -> Unit) {
+internal fun RadioAppBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    TopAppBar(
+        title = {
+            Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        modifier = Modifier.testTag("screen-top-app-bar"),
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
+            }
+        },
+        actions = actions,
+        // The screens and sheet already consume the safe system-bar insets.
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor)
+    )
+}
+
+@Composable
+internal fun FavoriteButton(station: Station, favorite: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     FilledIconToggleButton(
         checked = favorite,
@@ -381,11 +361,15 @@ private fun FavoriteButton(station: Station, favorite: Boolean, onChange: (Boole
 @Composable
 internal fun StationLogo(station: Station, modifier: Modifier = Modifier) {
     Surface(modifier = modifier, shape = MaterialTheme.shapes.medium, color = Color(0xFFF1F1F1)) {
-        val remoteLogo by produceState<android.graphics.Bitmap?>(null, station.logoUrl) {
-            value = null
-            value = station.logoUrl.takeIf { it.isNotBlank() }?.let { NowPlaying.radioLogo(it) }
+        val bitmap = if (station.logoUrl.isBlank()) {
+            null
+        } else {
+            val remoteLogo by produceState<android.graphics.Bitmap?>(null, station.logoUrl) {
+                value = null
+                value = NowPlaying.radioLogo(station.logoUrl)
+            }
+            remoteLogo
         }
-        val bitmap = remoteLogo
         if (bitmap == null) {
             Image(painterResource(stationLogoResource(station)), contentDescription = null, modifier = Modifier.padding(4.dp), contentScale = ContentScale.Fit)
         } else {
@@ -394,11 +378,12 @@ internal fun StationLogo(station: Station, modifier: Modifier = Modifier) {
     }
 }
 
+internal data class NowPlayingDetails(val track: TrackInfo? = null, val artwork: AlbumArtwork? = null)
+
 @Composable
-private fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false) {
-    val station = allStreams().find { it.path == playback.streamPath } ?: return
-    if (station.isLocal) return
-    key(station.path) {
+internal fun nowPlayingDetails(station: Station, playback: PlaybackInfo?): NowPlayingDetails {
+    if (playback == null || station.isLocal) return NowPlayingDetails()
+    return key(station.path) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val radioTrack by produceState<TrackInfo?>(null, station.canonicalPath()) {
             if (hasStationMetadata(station)) {
@@ -415,58 +400,44 @@ private fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false
             val cover by produceState<AlbumArtwork?>(null, track) { value = track?.let { NowPlaying.cover(it) } }
             cover
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (artwork == null) {
-                StationLogo(station, Modifier.size(100.dp))
-            } else {
-                Image(artwork.bitmap.asImageBitmap(), "Capa do álbum", Modifier.size(100.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (showStation) Text(station.name, style = MaterialTheme.typography.labelLarge)
-                if (track == null) {
-                    Text("Informação da emissão indisponível", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    if (track.artist.isNotBlank()) Text(track.artist, style = MaterialTheme.typography.bodyLarge)
-                    val album = track.album.ifBlank { artwork?.album.orEmpty() }
-                    if (album.isNotBlank()) Text(album, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+        NowPlayingDetails(track, artwork)
+    }
+}
+
+@Composable
+internal fun RadioArtwork(station: Station, artwork: AlbumArtwork?, modifier: Modifier) {
+    if (artwork == null) {
+        StationLogo(station, modifier)
+    } else {
+        Image(artwork.bitmap.asImageBitmap(), "Capa do álbum", modifier.clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit)
+    }
+}
+
+@Composable
+internal fun TrackDetails(details: NowPlayingDetails, showStation: String? = null) {
+    val typography = MaterialTheme.typography
+    val track = details.track
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (showStation != null) Text(showStation, style = typography.labelLarge)
+        if (track == null) {
+            Text("Informação da emissão indisponível", style = typography.bodyMedium)
+        } else {
+            Text(track.title, style = typography.titleLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            if (track.artist.isNotBlank()) Text(track.artist, style = typography.bodyLarge)
+            val album = track.album.ifBlank { details.artwork?.album.orEmpty() }
+            if (album.isNotBlank()) Text(album, style = typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun BoxScope.SystemBarProtection(surface: Color = MaterialTheme.colorScheme.surface, protectTop: Boolean = true) {
-    val density = LocalDensity.current
-    val insets = WindowInsets.safeDrawing
-    val top = with(density) { insets.getTop(this).toDp() }
-    val bottom = with(density) { insets.getBottom(this).toDp() }
-    val fade = 16.dp
-
-    if (protectTop && top > 0.dp) {
-        Spacer(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + fade)
-                .background(
-                    Brush.verticalGradient(
-                        0f to surface,
-                        top / (top + fade) to surface.copy(alpha = 0.9f),
-                        1f to surface.copy(alpha = 0f)
-                    )
-                )
-        )
-    }
-    if (bottom > 0.dp) {
-        Spacer(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottom + fade)
-                .background(
-                    Brush.verticalGradient(
-                        0f to surface.copy(alpha = 0f),
-                        fade / (bottom + fade) to surface.copy(alpha = 0.9f),
-                        1f to surface
-                    )
-                )
-        )
+internal fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false) {
+    val station = allStreams().find { it.path == playback.streamPath } ?: return
+    if (station.isLocal) return
+    val details = nowPlayingDetails(station, playback)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RadioArtwork(station, details.artwork, Modifier.size(64.dp))
+        Box(Modifier.weight(1f)) { TrackDetails(details, showStation = station.name.takeIf { showStation }) }
     }
 }
 
@@ -475,149 +446,6 @@ internal object StationListScrollConnection : NestedScrollConnection {
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = Offset(0f, available.y)
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity(0f, available.y)
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun StationSheet(
-    group: String,
-    selected: Int,
-    favorites: List<String>,
-    onFavoriteChanged: (Int, Boolean) -> Unit,
-    onFavoriteMoved: (Int, Int) -> Unit,
-    onAllStations: () -> Unit,
-    onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val typography = MaterialTheme.typography
-    val colors = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val scroll = rememberScrollState()
-    val drag = remember(scroll) { FavoriteDragState(scroll) }
-    val edge = with(LocalDensity.current) { 64.dp.toPx() }
-    val maxStep = with(LocalDensity.current) { 12.dp.toPx() }
-    val indices = when (group) {
-        FAV -> favoriteEntries(favorites)
-        PT -> entries(PT)
-        else -> stations.indices.filter { !stations[it].isLocal }
-    }
-    fun close(action: () -> Unit) {
-        scope.launch {
-            sheetState.hide()
-            if (!sheetState.isVisible) action()
-        }
-    }
-    LaunchedEffect(drag.activeIndex) {
-        while (drag.activeIndex != null) {
-            delay(16)
-            val amount = drag.scrollAmount(edge, maxStep)
-            if (amount != 0f) scroll.scrollBy(amount)
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.fillMaxHeight(),
-        sheetState = sheetState,
-        sheetMaxWidth = Dp.Unspecified,
-        shape = RectangleShape,
-        containerColor = colors.surfaceContainerHigh,
-        dragHandle = {
-            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
-                BottomSheetDefaults.DragHandle()
-            }
-        },
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        SheetSystemBars(colors.surfaceContainerHigh)
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(if (group == PT) "Rádios portuguesas" else group, Modifier.weight(1f), style = typography.headlineSmall)
-                    TextButton(onClick = { close(onDismiss) }) {
-                        Text("Fechar")
-                    }
-                }
-                if (group == FAV) {
-                    TextButton(onClick = { close(onAllStations) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text(ALL) }
-                }
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().nestedScroll(StationListScrollConnection).verticalScroll(scroll)
-                        .selectableGroup().padding(horizontal = 12.dp)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                ) {
-                    if (group == FAV && indices.isEmpty()) {
-                        Text("Ainda não tens rádios favoritas. Toca na estrela junto de uma rádio para a guardar.", style = typography.bodyLarge)
-                    }
-                    for (index in indices) {
-                        val station = stations[index]
-                        key(station.path) {
-                            val dragging = drag.activeIndex == index
-                            val dropping = drag.target(indices) == index
-                            Row(
-                                modifier = Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f)
-                                    .onPlaced { coordinates ->
-                                        drag.place(index, coordinates.positionInParent().y + coordinates.size.height / 2f)
-                                    }
-                                    .graphicsLayer { translationY = drag.translation(index) }
-                                    .background(
-                                        when {
-                                            dragging -> colors.secondaryContainer
-                                            dropping -> colors.primaryContainer
-                                            else -> colors.surfaceContainerHigh
-                                        }
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ListItem(
-                                    headlineContent = { Text(station.name, style = typography.titleMedium) },
-                                    supportingContent = if (station.description.isNotBlank()) {
-                                        { Text(station.description) }
-                                    } else {
-                                        null
-                                    },
-                                    trailingContent = {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Surface(
-                                                color = if (station.format == "FLAC") colors.primary else colors.secondaryContainer,
-                                                contentColor = if (station.format == "FLAC") colors.onPrimary else colors.onSecondaryContainer,
-                                                shape = MaterialTheme.shapes.small
-                                            ) {
-                                                Text(station.format, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = typography.labelMedium)
-                                            }
-                                            FavoriteButton(station, station.path in favorites) { onFavoriteChanged(index, it) }
-                                        }
-                                    },
-                                    leadingContent = {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            RadioButton(selected = index == selected, onClick = null)
-                                            StationLogo(station, Modifier.size(40.dp))
-                                        }
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    modifier = Modifier.weight(1f).selectable(selected = index == selected, role = Role.RadioButton, onClick = { close { onSelect(index) } })
-                                )
-                                if (group == FAV && indices.size > 1) {
-                                    FavoriteDragHandle(index, indices, drag, onFavoriteMoved)
-                                }
-                            }
-                        }
-                    }
-                    if (group == FAV) {
-                        Text("Emissões encerradas", Modifier.padding(top = 16.dp), style = typography.titleSmall)
-                        Text("Chill Out Zone · 2024\nMcIntosh Music · 2023", style = typography.bodyMedium)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                }
-            }
-            SystemBarProtection(surface = colors.surfaceContainerHigh, protectTop = false)
-        }
-    }
 }
 
 @Composable
@@ -679,6 +507,7 @@ private fun FormatDialog(station: Station, stream: Station, onSelect: (Station) 
     wallpaper = Wallpapers.BLUE_DOMINATED_EXAMPLE,
     uiMode = Configuration.UI_MODE_NIGHT_YES
 )
+@Preview(name = "Tablet horizontal", showBackground = true, widthDp = 1280, heightDp = 800, locale = "pt-rPT", apiLevel = 34)
 @Preview(name = "Android 11", showBackground = true, widthDp = 412, heightDp = 900, locale = "pt-rPT", apiLevel = 30)
 @Composable
 private fun RadioScreenPreview() {

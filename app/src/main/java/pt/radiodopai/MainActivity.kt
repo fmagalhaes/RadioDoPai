@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
                     favorites = state.favorites,
                     onFavoriteChanged = model::setFavorite,
                     onFavoriteMoved = model::moveFavorite,
-                    discovery = {
-                        BrowserSheet(browser, model::searchBrowser, model::addBrowserRadio, it)
+                    discovery = { dismiss, selected ->
+                        BrowserSheet(browser, model::searchBrowser, model::addBrowserRadio, dismiss, selected)
                     },
                     onOpenBrowser = model::openBrowser,
                     onCloseBrowser = model::closeBrowser,
@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity() {
                     onManual = { request(MANUAL) },
                     onInternetRadio = { request(INTERNET_RADIO) },
                     internetRadioAddress = state.sharing.internetRadioAddress,
-                    internetRadioStatus = state.sharing.internetRadioStatus
+                    internetRadioStatus = state.sharing.internetRadioStatus,
+                    directPlayback = state.sharing.directPlayback
                 )
             }
         }
