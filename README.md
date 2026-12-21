@@ -34,7 +34,7 @@ Durante a reprodução, o cartão **A tocar** mostra o título, o artista e, qua
 4. Se a reprodução não começar, deixa a app ativa. Carrega em **MUSIC SERVER** no comando do N-30 e escolhe **Radio do Pai Android › 01 Mellow Mix FLAC**. Também podes usar **Ativar lista no Music Server** desde o início.
 5. Se o servidor aparecer mas a emissão falhar, escolhe **30 Teste local 9 s**, depois **08 Smooth FM 103.0 AAC** e **01 Mellow Mix FLAC**. Se não aparecer, volta a abrir Music Server após 30 segundos. Confirma o Wi-Fi, o cabo e a ausência de isolamento entre dispositivos.
 6. Bloqueia o ecrã, deixa tocar 15 minutos e verifica se continua a tocar. Em caso de interrupções, verifica se o Android restringe o funcionamento desta app em segundo plano. O telemóvel tem de ficar na rede durante a sessão.
-7. Toca em **Parar** na notificação ou **Parar e desligar a partilha** na app. Isto fecha as ligações da app. O som já recebido pelo N-30 pode ainda tocar alguns segundos. A partilha também termina se o telefone sair do Wi-Fi ou após 15 minutos sem transmissão.
+7. Toca em **Parar** na notificação ou **Parar e desligar a partilha** na app. Isto fecha as ligações da app. O som já recebido pelo N-30 pode ainda tocar alguns segundos. A partilha também termina se o telefone sair do Wi-Fi ou após 15 minutos sem utilização.
 
 ## Funcionamento e limites
 
@@ -42,11 +42,23 @@ A app memoriza a última seleção feita no telemóvel. Toca em **Ouvir no Pione
 
 O servidor UPnP expõe apenas um catálogo fixo e o áudio na sub-rede Wi-Fi, sem autenticação. Usa-o apenas em casa. As fontes são HTTPS, exceto a Sesimbra FM e as três emissões da Naim Classical, que podem transmitir por HTTP no próprio servidor. A Rádio Observador usa agora uma fonte HTTPS. O controlo local e a transferência para o leitor usam HTTP, como no servidor anterior. A app não lê ficheiros pessoais, não pede credenciais e não contém publicidade ou telemetria.
 
-O serviço em primeiro plano usa a rede e mantém o processador disponível durante a sessão. O sistema pode interrompê-lo. A app não usa o DNS do YTuner, o menu INTERNET RADIO ou os antigos Favorites. As estações foram configuradas a partir de fotografias do visor. O áudio conserva o formato da fonte. Para a BBC e as estações da RTP, o programa retira os segmentos AAC das listas HLS sem voltar a comprimir o áudio. No caso de Ogg-FLAC, a app retira o contentor Ogg sem voltar a comprimir o áudio.
+O serviço em primeiro plano usa a rede e mantém o processador disponível durante a sessão. O sistema pode interrompê-lo. A app usa o DNS habitual da rede. Os Favorites antigos foram reconstruídos a partir de fotografias do visor. No MUSIC SERVER e no controlo direto, o áudio conserva o formato da fonte. Para a BBC e as estações da RTP, o programa retira os segmentos AAC das listas HLS sem voltar a comprimir o áudio. No caso de Ogg-FLAC, a app retira o contentor Ogg sem voltar a comprimir o áudio.
 
 ## Compilação
 
 Abre a pasta que contém settings.gradle.kts no Android Studio com JDK 17 e SDK 35. Usa Gradle 8.11.1, Android Gradle Plugin 8.9.2 e Kotlin 2.1.21. O projeto não requer chaves de API. Em Windows executa gradlew.bat :app:assembleDebug. A versão 0.3 pode ser instalada sobre as versões 0.1 e 0.2 se tiveres usado os APK distribuídos nesta conversa. O resultado de uma compilação local fica em app/build/outputs/apk/debug/app-debug.apk. O APK de ensaio fornecido em separado foi montado com o compilador Kotlin e as ferramentas Android de linha de comandos. A chave de teste não faz parte deste arquivo. Para instalar uma compilação com outra assinatura é preciso remover a anterior.
+
+## Internet Radio (experimental)
+
+Também podes experimentar o menu original **INTERNET RADIO** do N-30. A app inclui uma adaptação em Kotlin do protocolo vTuner do [YTuner 1.2.6](https://github.com/coffeegreg/YTuner), distribuído com licença MIT. A licença está incluída no APK em `assets/YTuner-LICENSE.txt`.
+
+1. Liga o Pixel ao Wi-Fi de casa e toca em **Ativar Internet Radio**. A app mostra o endereço do proxy, com a porta 8080. O servidor MUSIC SERVER fica igualmente disponível.
+2. No Pioneer, abre **SETUP › Network Setting › Network Configuration › Proxy Setup**. Escolhe **Use Proxy Server** e introduz o IP mostrado pela app em **Proxy Server Address** e `8080` em **Proxy Port**. Conserva o DNS habitual da rede. Se o equipamento exigir configuração manual do endereço, conserva os valores da tua rede (IP, máscara, gateway e DNS).
+3. Escolhe **INTERNET RADIO › Rádio do Pai › Favoritas**, **Portugal** ou **Todas as rádios**. Existem as mesmas 29 rádios do catálogo, com uma entrada por estação em Todas as rádios. Os marcadores que o recetor peça ao servidor ficam guardados na aplicação.
+4. Começa por **Diagnóstico › Teste local 9 s**, que transmite a amostra local em LPCM. De seguida testa uma emissão MP3, uma AAC e a Mellow Mix FLAC. Para FLAC de 16 bits, a app descodifica a fonte para LPCM sem recodificação com perdas. O áudio de maior profundidade deve ser ouvido através de MUSIC SERVER. A app apresenta um erro de LPCM se a fonte tiver uma profundidade incompatível.
+5. Quando terminares, toca em **Parar e desligar a partilha**. Se quiseres voltar à configuração habitual do N-30, escolhe **Do Not Use Proxy Server** e repõe o DHCP em On, se o tinhas alterado. Se o IP do Pixel mudar, atualiza o proxy no Pioneer. Os favoritos locais que guardem o endereço antigo podem ter de ser recriados.
+
+Esta funcionalidade está em validação. O N-30 pode aplicar o proxy a outros serviços de Internet, que ficarão dependentes da app enquanto esta configuração estiver ativa. O servidor aceita apenas pedidos do protocolo vTuner e os caminhos locais do próprio catálogo/UPnP. A partilha termina após 15 minutos sem utilização, incluindo navegação. O modo MUSIC SERVER e o controlo direto continuam disponíveis.
 
 ## Validação do núcleo em computador
 
@@ -60,14 +72,14 @@ O ficheiro tests/Check.kt é um programa JVM independente. Com JDK, Kotlin e FFm
 k=app/src/main/java/pt/radiodopai
 f=app/src/main/res/raw/teste.flac
 ffmpeg -v error -y -i "$f" -c:a copy -f ogg teste.ogg
-kotlinc "$k/Audio.kt" "$k/Upnp.kt" "$k/Player.kt" "$k/Streams.kt" tests/Check.kt -include-runtime -d teste.jar
+kotlinc "$k/Audio.kt" "$k/Upnp.kt" "$k/Player.kt" "$k/Streams.kt" "$k/Vtuner.kt" tests/Check.kt -include-runtime -d teste.jar
 java -jar teste.jar "$f" teste.ogg saida.flac direto.flac
 ffmpeg -v error -y -i "$f" -f s16le original.pcm
 ffmpeg -v error -y -i saida.flac -f s16le saida.pcm
 cmp original.pcm saida.pcm
 ```
 
-O teste usa a interface de loopback, um servidor HTTP e um recetor AVTransport simulados. A descoberta real por Wi-Fi, a interface Android e o N-30 físico exigem um ensaio no local.
+O teste usa a interface de loopback, um servidor HTTP e um recetor AVTransport simulados. O teste verifica também o proxy vTuner com pedidos HTTP simulados, a paginação do catálogo, marcadores, bloqueio de destinos externos e a coexistência com a lista UPnP. Os testes instrumentados incluem a comparação de LPCM com a referência FFmpeg. A descoberta real por Wi-Fi e a compatibilidade do proxy com o N-30 físico exigem um ensaio no local.
 
 ## Validação das emissões
 

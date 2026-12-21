@@ -20,6 +20,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
@@ -156,37 +157,12 @@ class MediaServer(
     }
     val catalog = Catalog("http://${ip.hostAddress}:${http.localPort}", test.size)
     private var udp: MulticastSocket? = null
+    private var internetRadio: ServerSocket? = null
     private val dest = InetSocketAddress(group, 1900)
     private val targets = listOf("upnp:rootdevice", udn, deviceType, service(cd), service(cm))
     private val location = "${catalog.base}/device.xml"
     fun start() {
-        workers.execute {
-            while (live.get()) {
-                val s = try {
-                    http.accept()
-                } catch (_: IOException) {
-                    break
-                }
-                if (!sameLan(ip, s.inetAddress, bits)) {
-                    s.close()
-                    continue
-                }
-                clients.add(s)
-                try {
-                    workers.execute {
-                        try {
-                            s.use { handle(it) }
-                        } catch (_: Exception) {
-                        } finally {
-                            clients.remove(s)
-                        }
-                    }
-                } catch (_: RejectedExecutionException) {
-                    clients.remove(s)
-                    s.close()
-                }
-            }
-        }
+        accept(http) { handle(it) }
         val m = MulticastSocket(null)
         udp = m
         m.reuseAddress = true
@@ -226,6 +202,67 @@ class MediaServer(
         }
     }
 
+    private fun accept(listener: ServerSocket, serve: (Socket) -> Unit) {
+        workers.execute {
+            while (live.get()) {
+                val socket = try {
+                    listener.accept()
+                } catch (_: IOException) {
+                    break
+                }
+                if (!sameLan(ip, socket.inetAddress, bits)) {
+                    socket.close()
+                    continue
+                }
+                clients.add(socket)
+                if (!live.get()) {
+                    clients.remove(socket)
+                    socket.close()
+                    break
+                }
+                try {
+                    workers.execute {
+                        try {
+                            socket.use(serve)
+                        } catch (_: Exception) {
+                        } finally {
+                            clients.remove(socket)
+                        }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    clients.remove(socket)
+                    socket.close()
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    internal fun enableInternetRadio(
+        port: Int,
+        token: String,
+        bookmarks: Set<String>,
+        saveBookmarks: (Set<String>) -> Unit,
+        decoder: FlacPcmDecoder,
+        onInternetStream: () -> Unit = {},
+        onBrowse: () -> Unit
+    ): Int {
+        check(live.get())
+        internetRadio?.let { return it.localPort }
+        val listener = ServerSocket()
+        try {
+            listener.reuseAddress = true
+            listener.bind(InetSocketAddress(ip, port), 12)
+            val vtuner = VtunerCatalog("http://${ip.hostAddress}:${listener.localPort}", token, bookmarks, saveBookmarks)
+            accept(listener) { handle(it, vtuner, decoder, onInternetStream, onBrowse) }
+            internetRadio = listener
+            return listener.localPort
+        } catch (e: Exception) {
+            listener.close()
+            throw e
+        }
+    }
+
     private fun common(t: String): String {
         val usn = if (t == udn) udn else "$udn::$t"
         return "CACHE-CONTROL: max-age=120\r\nLOCATION: $location\r\nSERVER: $server\r\nUSN: $usn\r\n\r\n"
@@ -235,12 +272,18 @@ class MediaServer(
         targets.forEach { t -> m.sendText("NOTIFY * HTTP/1.1\r\nHOST: $group:1900\r\nNT: $t\r\nNTS: ssdp:$state\r\n" + common(t), dest) }
     }
 
-    private fun handle(socket: Socket) {
+    private fun handle(
+        socket: Socket,
+        vtuner: VtunerCatalog? = null,
+        decoder: FlacPcmDecoder? = null,
+        onInternetStream: () -> Unit = {},
+        onBrowse: () -> Unit = {}
+    ) {
         socket.soTimeout = 9000
         val input = DataInputStream(socket.getInputStream().buffered())
         val request = input.line(2048).split(' ')
         val verb = request.first()
-        val path = request[1].substringBefore('?')
+        val target = request[1]
         val headers = mutableMapOf<String, String>()
         for (i in 0..60) {
             val h = input.line(2048)
@@ -248,6 +291,22 @@ class MediaServer(
             headers[h.substringBefore(':').lowercase()] = h.substringAfter(':').trim()
             require(i < 60)
         }
+        // A device using the configured proxy for local UPnP HTTP can still access our own server.
+        val upnpTarget = if (vtuner != null) {
+            runCatching {
+                val uri = URI(target)
+                val localAuthority = URI(catalog.base).rawAuthority
+                val isOurServer = if (uri.isAbsolute) {
+                    uri.scheme == "http" && uri.rawAuthority == localAuthority
+                } else {
+                    uri.rawAuthority == null && headers["host"] == localAuthority
+                }
+                uri.path.takeIf { isOurServer && uri.rawFragment == null && it.startsWith('/') }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val path = upnpTarget ?: target.substringBefore('?')
         val out = socket.getOutputStream()
         var sent = false
         fun head(status: String, type: String, size: Int?, extra: String = "") {
@@ -265,6 +324,21 @@ class MediaServer(
             head("200 OK", "text/xml; charset=utf-8", bytes.size)
             if (verb != "HEAD") out.write(bytes)
         }
+        var internetStation: Station? = null
+        if (vtuner != null && upnpTarget == null) {
+            if (verb != "GET" && verb != "HEAD") return fail("405 Method Not Allowed")
+            val parsed = VtunerRequest.parse(target, headers["host"], vtuner.base) ?: return fail("403 Forbidden")
+            internetStation = vtuner.audio(parsed)
+            if (internetStation == null) {
+                if (verb == "HEAD" && parsed.path.endsWith("/favxml.asp", true)) return fail("405 Method Not Allowed")
+                val reply = vtuner.respond(parsed) ?: return fail("404 Not Found")
+                onBrowse()
+                val body = reply.body.toByteArray(Charsets.UTF_8)
+                head(reply.status, "text/xml; charset=utf-8", body.size, reply.redirect?.let { "Location: $it\r\n" }.orEmpty())
+                if (verb == "GET") out.write(body)
+                return
+            }
+        }
         if (verb == "POST" && path in setOf("/$cd/control", "/$cm/control")) {
             val size = headers["content-length"]?.toIntOrNull() ?: 0
             if (size !in 1..32768) return fail("400 Bad Request")
@@ -279,9 +353,10 @@ class MediaServer(
         if (verb == "SUBSCRIBE" || verb == "UNSUBSCRIBE") return fail("412 Precondition Failed")
         if (verb != "GET" && verb != "HEAD") return fail("405 Method Not Allowed")
         pages[path]?.let { return doc(it.replace("@BASE@", catalog.base).replace("@UDN@", udn)) }
-        val station = allStreams().find { "/" + it.path == path } ?: return fail("404 Not Found")
+        val station = internetStation ?: allStreams().find { "/" + it.path == path } ?: return fail("404 Not Found")
         val dlna = "transferMode.dlna.org: Streaming\r\n"
-        if (station.source.isEmpty()) {
+        val pcm = internetStation != null && station.format == "FLAC"
+        if (station.isLocal && !pcm) {
             val range = Regex("bytes=(\\d+)-(\\d*)").matchEntire(headers["range"].orEmpty())
             val start = range?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val end = minOf(test.lastIndex, range?.groupValues?.get(2)?.toIntOrNull() ?: test.lastIndex)
@@ -295,35 +370,63 @@ class MediaServer(
             }
             return
         }
-        val extra = dlna + "Accept-Ranges: none\r\ncontentFeatures.dlna.org: DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n"
-        if (verb == "HEAD") return head("200 OK", station.mime, null, extra)
+        val extra = if (internetStation != null) {
+            "Accept-Ranges: none\r\n"
+        } else {
+            dlna + "Accept-Ranges: none\r\ncontentFeatures.dlna.org: DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n"
+        }
+        if (verb == "HEAD") return head("200 OK", if (pcm) "audio/L16" else station.mime, null, extra)
         if (!slots.tryAcquire()) return fail("503 Busy")
         try {
             check(live.get())
             var count = 0L
             var last = 0L
             var track: TrackInfo? = null
-            Feed(feeds) { live.get() && !socket.isClosed }.transmit(station, { title -> track = streamTrack(station, title) }) { b, n ->
-                if (!sent) head("200 OK", station.mime, null, extra)
-                out.write(b, 0, n)
-                count += n
+            val feed = Feed(feeds) { live.get() && !socket.isClosed }
+            val metadata: (String) -> Unit = { title -> track = streamTrack(station, title) }
+            fun send(type: String, bytes: ByteArray, size: Int) {
+                if (!sent) head("200 OK", type, null, extra)
+                out.write(bytes, 0, size)
+                if (count == 0L && size > 0 && internetStation != null) onInternetStream()
+                count += size
                 val now = System.nanoTime()
                 if (count >= 8192 && now - last > 5000000000L) {
                     onPlayback(PlaybackInfo(station.path, track))
-                    update("A enviar · " + station.label)
+                    update("A enviar · " + station.label + if (pcm) " (LPCM)" else "")
                     last = now
                 }
             }
+            if (pcm) {
+                val pcmDecoder = requireNotNull(decoder)
+                if (station.isLocal) {
+                    test.inputStream().use { pcmDecoder.decode(it, ::send) }
+                    if (sent) update("Teste enviado · 9 segundos (LPCM)")
+                } else {
+                    feed.readFlac(station, metadata) { input -> pcmDecoder.decode(input, ::send) }
+                }
+            } else {
+                feed.transmit(station, metadata) { bytes, size -> send(station.mime, bytes, size) }
+            }
+            if (!sent) fail("502 Bad Gateway")
         } catch (_: Exception) {
-            if (!sent && live.get()) update("Sem emissão. Experimenta outra opção ou o teste local.")
+            if (!sent && live.get()) {
+                val message = if (pcm) {
+                    "Sem áudio LPCM compatível. Experimenta MUSIC SERVER para o FLAC."
+                } else {
+                    "Sem emissão. Experimenta outra opção ou o teste local."
+                }
+                update(message)
+            }
             fail("502 Bad Gateway")
         } finally {
             slots.release()
         }
     }
 
+    @Synchronized
     override fun close() {
         if (!live.getAndSet(false)) return
+        runCatching { internetRadio?.close() }
         runCatching { http.close() }
         udp?.let {
             runCatching { announce(it, "byebye") }

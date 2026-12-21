@@ -50,7 +50,10 @@ class MainActivity : ComponentActivity() {
                     onPlayPhone = { request(PHONE) },
                     onStopPhone = model::stopPhone,
                     onStopSharing = { model.execute(END) },
-                    onManual = { request(MANUAL) }
+                    onManual = { request(MANUAL) },
+                    onInternetRadio = { request(INTERNET_RADIO) },
+                    internetRadioAddress = state.sharing.internetRadioAddress,
+                    internetRadioStatus = state.sharing.internetRadioStatus
                 )
             }
         }

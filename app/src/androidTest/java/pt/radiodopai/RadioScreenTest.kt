@@ -153,7 +153,8 @@ class RadioScreenTest {
                     onPlayPhone = { commands.add("Telemóvel ${stream.path}") },
                     onStopPhone = { commands.add("Parar telemóvel") },
                     onStopSharing = { commands.add("Parar partilha") },
-                    onManual = { commands.add("Music Server") }
+                    onManual = { commands.add("Music Server") },
+                    onInternetRadio = { commands.add("Internet Radio") }
                 )
             }
         }
@@ -170,11 +171,12 @@ class RadioScreenTest {
         compose.onNodeWithText("Parar no telemóvel").performScrollTo().performClick()
         compose.onNodeWithText("Parar e desligar a partilha").performScrollTo().performClick()
         compose.onNodeWithText("Ativar lista no Music Server").performScrollTo().performClick()
+        compose.onNodeWithText("Ativar Internet Radio").performScrollTo().performClick()
         compose.onNodeWithText("Teste local de 9 segundos").performScrollTo().performClick()
         compose.onNodeWithText("Teste local").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(
-                listOf("Pioneer mellow-alternative.aac", "Telemóvel sesimbra.mp3", "Parar telemóvel", "Parar partilha", "Music Server"),
+                listOf("Pioneer mellow-alternative.aac", "Telemóvel sesimbra.mp3", "Parar telemóvel", "Parar partilha", "Music Server", "Internet Radio"),
                 commands
             )
         }

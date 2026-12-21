@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 const val PLAY = "pt.radiodopai.PLAY"
 internal const val SWITCH = "pt.radiodopai.SWITCH"
 const val MANUAL = "pt.radiodopai.MANUAL"
+const val INTERNET_RADIO = "pt.radiodopai.INTERNET_RADIO"
 const val END = "pt.radiodopai.END"
 const val PREFS = "radio"
 const val HINT = "No comando, escolhe MUSIC SERVER › Radio do Pai Android."
@@ -78,7 +79,7 @@ class RadioService : Service() {
         val station = stationFormats(canonical).find { it.path == intent.getStringExtra("formatPath") } ?: canonical
         val command = Command(if (intent.action == SWITCH) PLAY else intent.action, station)
         session?.let {
-            RadioSharing.update { it.copy(directPlayback = command.mode == PLAY) }
+            if (command.mode != INTERNET_RADIO) RadioSharing.update { it.copy(directPlayback = command.mode == PLAY) }
             it.submit(command)
             return START_NOT_STICKY
         }
@@ -123,7 +124,9 @@ class RadioService : Service() {
 
     private inner class Session {
         private val commands = Channel<Command>(Channel.CONFLATED)
+        private val internetCommands = Channel<Unit>(Channel.CONFLATED)
         private var lastUse = SystemClock.elapsedRealtime()
+        private var lastTransmission = lastUse
         private var lastPlayback = 0L
         private var net: Network? = null
         private var ip: Inet4Address? = null
@@ -151,6 +154,14 @@ class RadioService : Service() {
         }
 
         fun submit(command: Command) {
+            if (command.mode == INTERNET_RADIO) {
+                lastUse = SystemClock.elapsedRealtime()
+                if (RadioSharing.state.value.internetRadioAddress.isEmpty()) {
+                    RadioSharing.update { it.copy(internetRadioStatus = "A iniciar Internet Radio…") }
+                    internetCommands.trySend(Unit)
+                }
+                return
+            }
             requestedPath = command.station.path.takeIf { command.mode == PLAY }
             RadioSharing.update { it.copy(playback = null) }
             lastUse = SystemClock.elapsedRealtime()
@@ -159,7 +170,12 @@ class RadioService : Service() {
 
         private fun status(message: String) {
             if (session !== this) return
-            if (message.startsWith("A enviar") || message.startsWith("Teste enviado")) lastUse = SystemClock.elapsedRealtime()
+            if (message.startsWith("A enviar") || message.startsWith("Teste enviado")) {
+                lastUse = SystemClock.elapsedRealtime()
+                lastTransmission = lastUse
+            } else if (message.startsWith("Pedido enviado")) {
+                lastTransmission = SystemClock.elapsedRealtime()
+            }
             if (RadioSharing.state.value.status != message) {
                 RadioSharing.update { it.copy(status = message) }
                 runCatching { nm.notify(notice, notification()) }
@@ -171,14 +187,14 @@ class RadioService : Service() {
                 delay(10000)
                 val elapsed = SystemClock.elapsedRealtime() - lastUse
                 if (elapsed >= 15 * 60000L) {
-                    finishRadio("A partilha terminou após 15 minutos sem transmissão.")
+                    finishRadio("A partilha terminou após 15 minutos sem utilização.")
                     return
                 }
                 val status = RadioSharing.state.value.status
                 if (SystemClock.elapsedRealtime() - lastPlayback > 20000L && RadioSharing.state.value.playback != null) {
                     RadioSharing.update { it.copy(playback = null) }
                 }
-                if (elapsed > 20000L && (status.startsWith("A enviar") || status.startsWith("Pedido enviado"))) {
+                if (SystemClock.elapsedRealtime() - lastTransmission > 20000L && (status.startsWith("A enviar") || status.startsWith("Pedido enviado"))) {
                     RadioSharing.update { it.copy(directPlayback = false, playback = null) }
                     status("Sem transmissão. $HINT")
                 }
@@ -241,7 +257,11 @@ class RadioService : Service() {
                     requireNotNull(server).start()
                 }
                 RadioSharing.update { it.copy(detail = "Wi-Fi  ·  ${ip?.hostAddress}") }
+                status(HINT)
                 launch { watchIdle() }
+                launch {
+                    for (request in internetCommands) enableInternetRadio(requireNotNull(server))
+                }
                 launch {
                     commands.receiveAsFlow().collectLatest { command ->
                         execute(command, requireNotNull(server))
@@ -254,6 +274,7 @@ class RadioService : Service() {
                 if (session === this@Session) finishRadio("Não consegui iniciar a partilha Wi-Fi. Volta a tentar.")
             } finally {
                 commands.close()
+                internetCommands.close()
                 if (watching) runCatching { cmgr.unregisterNetworkCallback(listener) }
                 withContext(NonCancellable + Dispatchers.IO) {
                     try {
@@ -264,6 +285,46 @@ class RadioService : Service() {
                         wifi?.let { if (it.isHeld) it.release() }
                     }
                 }
+            }
+        }
+
+        private suspend fun enableInternetRadio(server: MediaServer) {
+            try {
+                val port = withContext(Dispatchers.IO) {
+                    val prefs = getSharedPreferences(PREFS, 0)
+                    val token = prefs.getString("vtunerToken", null) ?: UUID.randomUUID().toString()
+                        .replace("-", "").take(16).uppercase().also { prefs.edit().putString("vtunerToken", it).apply() }
+                    server.enableInternetRadio(
+                        INTERNET_RADIO_PORT,
+                        token,
+                        prefs.getStringSet("vtunerBookmarks", emptySet()).orEmpty().toSet(),
+                        saveBookmarks = { saved -> check(prefs.edit().putStringSet("vtunerBookmarks", saved).commit()) },
+                        decoder = AndroidFlacPcmDecoder,
+                        onInternetStream = {
+                            scope.launch {
+                                if (session === this@Session) {
+                                    requestedPath = null
+                                    RadioSharing.update { it.copy(directPlayback = false) }
+                                }
+                            }
+                        },
+                        onBrowse = {
+                            scope.launch {
+                                if (session === this@Session) {
+                                    lastUse = SystemClock.elapsedRealtime()
+                                    RadioSharing.update { it.copy(internetRadioStatus = "Pedido Internet Radio recebido.") }
+                                }
+                            }
+                        }
+                    )
+                }
+                if (session === this) {
+                    RadioSharing.update { it.copy(internetRadioAddress = "${ip?.hostAddress}:$port", internetRadioStatus = "Internet Radio ativo. Configura o proxy no Pioneer.") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (session === this) RadioSharing.update { it.copy(internetRadioStatus = "Não consegui abrir a porta $INTERNET_RADIO_PORT. Volta a tentar.") }
             }
         }
 

@@ -93,7 +93,7 @@ class RadioViewModel(
             .putExtra("formatPath", stream.path)
         try {
             if (mode == END || mode == SWITCH) context.startService(command) else context.startForegroundService(command)
-            if (mode != SWITCH) RadioSharing.update { it.copy(directPlayback = mode == PLAY) }
+            if (mode != SWITCH && mode != INTERNET_RADIO) RadioSharing.update { it.copy(directPlayback = mode == PLAY) }
         } catch (_: Exception) {
             RadioSharing.update { it.copy(status = "Abre a aplicação e volta a tentar.") }
         }

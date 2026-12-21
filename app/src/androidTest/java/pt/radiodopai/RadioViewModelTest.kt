@@ -3,6 +3,8 @@ package pt.radiodopai
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,12 +20,17 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,9 +75,13 @@ class RadioViewModelTest {
         val original = RadioSharing.state.value
         try {
             compose.runOnIdle {
-                RadioSharing.update { SharingState(status = "Partilha de teste", active = true) }
+                RadioSharing.update { SharingState(status = "Partilha de teste", active = true, internetRadioAddress = "192.168.1.42:8080", internetRadioStatus = "Internet Radio ativo") }
             }
             compose.onNodeWithText("Partilha de teste").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Proxy: 192.168.1.42:8080").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Como configurar o Pioneer").performScrollTo().performClick()
+            compose.onNodeWithText("Configurar Internet Radio").assertIsDisplayed()
+            compose.onNodeWithText("Fechar").performClick()
 
             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             RadioSharing.update { SharingState(status = "Partilha de teste terminada") }
@@ -80,6 +91,38 @@ class RadioViewModelTest {
             compose.onNodeWithText("Parar e desligar a partilha").assertDoesNotExist()
         } finally {
             RadioSharing.update { original }
+        }
+    }
+
+    @Test
+    fun internetRadioServiceOpensAndClosesItsProxyOnWifi() {
+        val manager = compose.activity.getSystemService(ConnectivityManager::class.java)!!
+        val network = manager.activeNetwork
+        val capabilities = manager.getNetworkCapabilities(network)
+        val address = manager.getLinkProperties(network)?.linkAddresses?.firstOrNull {
+            it.address is Inet4Address && it.address.isSiteLocalAddress
+        }?.address
+        assumeTrue("É necessária uma rede Wi-Fi IPv4", capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && address != null)
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[RadioViewModel::class.java] }
+        try {
+            compose.runOnIdle { model.execute(INTERNET_RADIO) }
+            compose.waitUntil(15000) { model.uiState.value.sharing.internetRadioAddress.endsWith(":$INTERNET_RADIO_PORT") }
+            val proxy = model.uiState.value.sharing.internetRadioAddress
+            val connection = URL("http://$proxy/ytuner/mystations/todas?startitems=1&enditems=10").openConnection().apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+            }
+            val reply = connection.getInputStream().use { xml(it.readBytes()) }
+            assertEquals("29", reply.value("ItemCount"))
+            assertEquals(10, reply.getElementsByTagName("StationId").length)
+            compose.onNodeWithText("Proxy: $proxy").performScrollTo().assertIsDisplayed()
+            compose.waitUntil(5000) { model.uiState.value.sharing.internetRadioStatus == "Pedido Internet Radio recebido." }
+        } finally {
+            compose.runOnIdle { model.execute(END) }
+            compose.waitUntil(5000) { !model.uiState.value.sharing.active }
+            compose.waitUntil(5000) {
+                runCatching { Socket().use { it.connect(InetSocketAddress(address, INTERNET_RADIO_PORT), 250) } }.isFailure
+            }
         }
     }
 
@@ -180,16 +223,17 @@ class RadioViewModelTest {
                 model.chooseStation(2)
                 model.chooseStation(0)
                 model.execute(PLAY)
+                model.execute(INTERNET_RADIO)
                 model.chooseStation(1)
                 val alternate = stationFormats(stations[1]).first { it.format == "AAC" }
                 model.chooseFormat(alternate)
                 model.execute(END)
                 model.chooseStation(stations.lastIndex)
 
-                assertEquals(listOf(MANUAL, PLAY, SWITCH, SWITCH, END), commands.map { it.action })
-                assertEquals(stations[1].path, commands[2].getStringExtra("formatPath"))
-                assertEquals(alternate.path, commands[3].getStringExtra("formatPath"))
-                assertEquals(1, commands[3].getIntExtra("index", -1))
+                assertEquals(listOf(MANUAL, PLAY, INTERNET_RADIO, SWITCH, SWITCH, END), commands.map { it.action })
+                assertEquals(stations[1].path, commands[3].getStringExtra("formatPath"))
+                assertEquals(alternate.path, commands[4].getStringExtra("formatPath"))
+                assertEquals(1, commands[4].getIntExtra("index", -1))
             }
         } finally {
             compose.runOnIdle {

@@ -92,6 +92,71 @@ fun main(args:Array<String>){
     MediaServer(ip,24,"uuid:1234",pages,test,::println).use{srv->
         srv.start()
         val base=srv.catalog.base
+        // The real proxy listener accepts Pioneer absolute-form and local origin-form HTTP.
+        var bookmarks = emptySet<String>()
+        val busy = ServerSocket(0, 1, ip)
+        busy.use {
+            check(runCatching { srv.enableInternetRadio(it.localPort, "0123456789ABCDEF", bookmarks, {}, FlacPcmDecoder { _, _ -> error("unexpected decode") }, onBrowse = {}) }.isFailure)
+        }
+        val proxyPort = srv.enableInternetRadio(0, "0123456789ABCDEF", bookmarks, { bookmarks = it }, FlacPcmDecoder { _, _ -> error("unexpected decode") }, onBrowse = {})
+        val proxyBase = "http://127.0.0.1:$proxyPort"
+        fun request(target: String, verb: String = "GET", host: String = "127.0.0.1:$proxyPort"): Pair<String, String> {
+            Socket(ip, proxyPort).use { socket ->
+                socket.soTimeout = 5000
+                socket.getOutputStream().write("$verb $target HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n".toByteArray())
+                val response = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+                return response.substringBefore("\r\n\r\n") to response.substringAfter("\r\n\r\n")
+            }
+        }
+        fun menu(path: String) = request(path).also { check(it.first.startsWith("HTTP/1.1 200")) }.second.toByteArray().let(::xml)
+        val login = "http://pioneer.vtuner.com/setupapp/pioneer/asp/BrowseXML/loginXML.asp"
+        check(menu("$login?token=0").textContent == "0123456789ABCDEF")
+        check(menu("$login?mac=TEST&startitems=1&enditems=10").value("Title") == "Rádio do Pai")
+        val root = menu("/ytuner/mystations")
+        check(root.value("ItemCount") == "4")
+        val diagnostic = menu("/ytuner/mystations/diagnostico")
+        check(diagnostic.value("StationUrl") == "$proxyBase/ytuner/audio/teste.pcm" && diagnostic.value("Bookmark").isEmpty())
+        check(menu("/ytuner/mystations/favoritas").value("ItemCount") == "12")
+        check(menu("/ytuner/mystations/portugal").value("ItemCount") == "18")
+        val firstPage = menu("/ytuner/mystations/todas?startitems=1&enditems=10")
+        val secondPage = menu("/ytuner/mystations/todas?start=11&howmany=10")
+        val thirdPage = menu("/ytuner/mystations/todas?startitems=21&enditems=30")
+        fun ids(page: org.w3c.dom.Element): List<String> {
+            val nodes = page.getElementsByTagName("StationId")
+            return (0 until nodes.length).map { nodes.item(it).textContent }
+        }
+        check(listOf(firstPage, secondPage, thirdPage).all { it.value("ItemCount") == "29" })
+        check(listOf(firstPage, secondPage, thirdPage).map { ids(it).size } == listOf(10, 10, 9))
+        val allIds = ids(firstPage) + ids(secondPage) + ids(thirdPage)
+        check(allIds.distinct().size == 29 && allIds.all { it.matches(Regex("MS_[0-9A-F]{12}")) })
+        check(ids(menu("/ytuner/mystations/todas?startitems=999&enditems=1000")).isEmpty())
+        check(firstPage.value("StationName") == "Mellow Mix FLAC")
+        check(firstPage.value("StationUrl") == "$proxyBase/ytuner/audio/mellow.pcm")
+        check(request(firstPage.value("StationUrl"), "HEAD").first.contains("Content-Type: audio/L16"))
+        check(request("$proxyBase/ytuner/audio/bossa.mp3", "HEAD").first.contains("Content-Type: audio/mpeg"))
+        check(request("$proxyBase/ytuner/audio/bbc6.aac", "HEAD").first.contains("Content-Type: audio/aac"))
+        check(request("$proxyBase/ytuner/audio/mellow-alternative.aac", "HEAD").first.startsWith("HTTP/1.1 404"))
+        check(request("http://example.org/ytuner/mystations").first.startsWith("HTTP/1.1 403"))
+        check(request("http://pioneer.vtuner.com.evil.example/setupapp/pioneer/asp/BrowseXML/loginXML.asp").first.startsWith("HTTP/1.1 403"))
+        check(request("example.org:443", "CONNECT").first.startsWith("HTTP/1.1 405"))
+        val id = allIds.first()
+        val info = "http://pioneer.vtuner.com/setupapp/pioneer/asp/BrowseXML/statXML.asp?id=$id"
+        check(menu(info).value("StationId") == id)
+        check(request(firstPage.value("Bookmark"), "HEAD").first.startsWith("HTTP/1.1 405"))
+        check(bookmarks.isEmpty())
+        menu(firstPage.value("Bookmark"))
+        check(bookmarks == setOf("mellow.flac"))
+        val marked = menu("/ytuner/bookmark")
+        check(marked.value("StationId") == id.replace("MS_", "MSB"))
+        val restored = VtunerCatalog("http://127.0.0.2:8080", "0123456789ABCDEF", bookmarks) {}
+        val restoredReply = restored.respond(VtunerRequest("/ytuner/bookmark", emptyMap(), true))!!
+        check(xml(restoredReply.body.toByteArray()).value("StationUrl") == "http://127.0.0.2:8080/ytuner/audio/mellow.pcm")
+        menu(marked.value("Bookmark"))
+        check(bookmarks.isEmpty() && menu("/ytuner/bookmark").value("ItemCount") == "0")
+        check(request("/ytuner/play?id=$id").first.contains("Location: $proxyBase/ytuner/audio/mellow.pcm"))
+        check(request("/setupapp/pioneer/asp/func/dynamOD.asp?id=123").second.contains("Escolhe uma rádio"))
+        check(xml(request("$base/device.xml").second.toByteArray()).value("friendlyName") == "Radio do Pai Android")
+
         check(xml(URL("$base/device.xml").readBytes()).value("friendlyName")=="Radio do Pai Android")
         check(URL("$base/teste.flac").readBytes().contentEquals(test))
         val post=URL("$base/ContentDirectory/control").openConnection() as HttpURLConnection
@@ -128,5 +193,5 @@ fun main(args:Array<String>){
             check(requests.size == 1 && xml(requests[0].toByteArray()).value("CurrentURI") == "$base/mellow.flac")
         }finally{fake.stop(0)}
     }
-    println("OK · FLAC, HTTP, ContentDirectory, AVTransport")
+    println("OK · FLAC, HTTP, ContentDirectory, AVTransport, vTuner")
 }

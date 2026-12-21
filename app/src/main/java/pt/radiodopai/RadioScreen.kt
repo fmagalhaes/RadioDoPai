@@ -87,7 +87,10 @@ fun RadioScreen(
     onStopSharing: () -> Unit,
     onManual: () -> Unit,
     pioneerPlayback: PlaybackInfo? = null,
-    phonePlayback: PlaybackInfo? = null
+    phonePlayback: PlaybackInfo? = null,
+    onInternetRadio: () -> Unit = {},
+    internetRadioAddress: String = "",
+    internetRadioStatus: String = ""
 ) {
     val station = stations[selected]
     val colors = MaterialTheme.colorScheme
@@ -223,10 +226,21 @@ fun RadioScreen(
                         Text("Ativar lista no Music Server", style = typography.titleMedium)
                     }
                     Text(
-                        "Usa apenas o Wi-Fi de casa. A lista fica acessível aos equipamentos da rede enquanto a partilha estiver ativa. Podes bloquear o ecrã. Toca em Parar quando terminares. A partilha desliga-se após 15 minutos sem transmissão.",
+                        "Usa apenas o Wi-Fi de casa. A lista fica acessível aos equipamentos da rede enquanto a partilha estiver ativa. Podes bloquear o ecrã. Toca em Parar quando terminares. A partilha desliga-se após 15 minutos sem utilização.",
                         style = typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
+                    Text("Internet Radio (experimental)", style = typography.titleMedium)
+                    Text("Permite consultar as rádios no menu INTERNET RADIO do Pioneer através de um proxy local.", style = typography.bodyMedium)
+                    if (internetRadioStatus.isNotEmpty()) {
+                        Text(internetRadioStatus, style = typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                    if (internetRadioAddress.isNotEmpty()) {
+                        Text("Proxy: $internetRadioAddress", style = typography.titleMedium)
+                        TextButton(onClick = { dialog = "internet-radio" }) { Text("Como configurar o Pioneer") }
+                    } else {
+                        OutlinedButton(onClick = onInternetRadio, modifier = actionModifier) { Text("Ativar Internet Radio", style = typography.titleMedium) }
+                    }
                     OutlinedButton(
                         onClick = {
                             onStationSelected(stations.lastIndex)
@@ -251,6 +265,20 @@ fun RadioScreen(
                 dialog = null
             },
             onDismiss = { dialog = null }
+        )
+        "internet-radio" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Configurar Internet Radio") },
+            text = {
+                Text(
+                    "No N-30, abre SETUP › Network Setting › Network Configuration › Proxy Setup. " +
+                        "Escolhe Use Proxy Server e indica o endereço ${internetRadioAddress.substringBefore(':')} e a porta $INTERNET_RADIO_PORT. " +
+                        "Depois escolhe INTERNET RADIO › Rádio do Pai › Diagnóstico › Teste local 9 s. Usa o DNS habitual da rede. " +
+                        "Quando deixares de usar este modo, escolhe Do Not Use Proxy Server no N-30. " +
+                        "As fontes FLAC são enviadas em LPCM de 16 bits se forem compatíveis. Para FLAC de maior resolução, usa MUSIC SERVER."
+                )
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("Fechar") } }
         )
         "format" -> FormatDialog(
             station = station,
