@@ -64,7 +64,7 @@ internal data class BrowserUiState(
     val error: String = ""
 )
 
-private fun countryCode(text: String): String? {
+internal fun countryCode(text: String): String? {
     val value = text.trim()
     if (value.isEmpty()) return ""
     return Locale.getISOCountries().firstOrNull { code -> code.equals(value, true) || countryName(code).equals(value, true) }

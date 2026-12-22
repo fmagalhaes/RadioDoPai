@@ -218,9 +218,10 @@ internal class VtunerCatalog(
             selected
         }
         synchronized(this) {
+            val current = saved.intersect(radios.map { it.path }.toSet())
             val next = when (action) {
-                "add" -> saved + station.path
-                "del" -> saved - station.path
+                "add" -> current + station.path
+                "del" -> current - station.path
                 else -> return display("Pedido inválido")
             }
             saveBookmarks(next)

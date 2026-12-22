@@ -67,7 +67,7 @@ internal class FavoriteDragState(private val list: LazyListState) {
 }
 
 @Composable
-internal fun FavoriteDragHandle(index: Int, indices: List<Int>, drag: FavoriteDragState, onMove: (Int, Int) -> Unit) {
+internal fun FavoriteDragHandle(index: Int, name: String, indices: List<Int>, drag: FavoriteDragState, onMove: (Int, Int) -> Unit) {
     val currentIndices by rememberUpdatedState(indices)
     val currentOnMove by rememberUpdatedState(onMove)
     val position = indices.indexOf(index)
@@ -75,7 +75,7 @@ internal fun FavoriteDragHandle(index: Int, indices: List<Int>, drag: FavoriteDr
     Box(
         modifier = Modifier.size(48.dp)
             .semantics {
-                contentDescription = "Reordenar ${stations[index].name}"
+                contentDescription = "Reordenar $name"
                 customActions = listOfNotNull(
                     indices.getOrNull(position - 1)?.let { previous ->
                         CustomAccessibilityAction("Mover para cima") {

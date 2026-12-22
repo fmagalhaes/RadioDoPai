@@ -15,7 +15,8 @@ data class Station(
 ) {
     val format get() = path.substringAfterLast('.').uppercase()
     val isLocal get() = source.isEmpty()
-    val isImported get() = path.startsWith("rb-")
+    val isManual get() = path.startsWith("manual-")
+    val isImported get() = isManual || path.startsWith("rb-")
     val isHls get() = source.endsWith(".m3u8")
     val mime
         get() = when (format) {
@@ -68,9 +69,20 @@ internal data class ImportedRadio(val key: String, val streams: List<Station>) {
     val preferred get() = streams.first()
 }
 
+internal data class ImportedCatalogue(val radios: List<ImportedRadio>, val updateId: Int) {
+    val stations get() = builtInStations + radios.map { it.preferred }
+}
+
 @Volatile
-internal var importedRadios: List<ImportedRadio> = emptyList()
-val stations: List<Station> get() = builtInStations + importedRadios.map { it.preferred }
+internal var importedCatalogue = ImportedCatalogue(emptyList(), 1)
+    private set
+internal var importedRadios: List<ImportedRadio>
+    get() = importedCatalogue.radios
+    set(value) {
+        val current = importedCatalogue
+        if (current.radios != value) importedCatalogue = ImportedCatalogue(value, current.updateId + 1)
+    }
+val stations: List<Station> get() = importedCatalogue.stations
 val diagnosticIndex = builtInStations.lastIndex
 
 // Format sources supplied in RadioDoPai-streams.json (2026-12-20).
@@ -258,7 +270,7 @@ fun relay(input: InputStream, mime: String, emit: (ByteArray, Int) -> Unit) {
     }
 }
 
-private fun frameStart(data: ByteArray, mime: String): Int {
+internal fun frameStart(data: ByteArray, mime: String): Int {
     fun u(i: Int) = data[i].toInt() and 255
     val isAac = mime == "audio/aac"
     val rates = intArrayOf(44100, 48000, 32000)

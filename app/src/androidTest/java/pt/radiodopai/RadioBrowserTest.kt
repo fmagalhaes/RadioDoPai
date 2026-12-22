@@ -116,6 +116,7 @@ class RadioBrowserTest {
             importedRadios = emptyList()
             prefs.edit().clear().commit()
             val builtinIds = stations.map { it.path }
+            val updateId = importedCatalogue.updateId
             val catalog = Catalog("http://127.0.0.1:1234", 100)
             val base = "http://127.0.0.1:8080"
             var bookmarks = emptySet<String>()
@@ -139,7 +140,7 @@ class RadioBrowserTest {
             val browse = envelope(service(cd), "Browse", "<ObjectID>0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><StartingIndex>0</StartingIndex><RequestedCount>0</RequestedCount>")
             val reply = xml(catalog.soap(cd, browse.toByteArray()).toByteArray())
             assertEquals("31", reply.value("TotalMatches"))
-            assertEquals("2", reply.value("UpdateID"))
+            assertEquals((updateId + 1).toString(), reply.value("UpdateID"))
             assertTrue(reply.value("Result").contains("id=\"${saved.preferred.path}\""))
             assertFalse(reply.value("Result").contains("id=\"${saved.streams.last().path}\""))
             assertTrue(catalog.meta(saved.streams.last()).contains(saved.streams.last().path))

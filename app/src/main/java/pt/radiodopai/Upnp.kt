@@ -84,8 +84,9 @@ class Catalog(val base: String, val testLength: Int) {
         val op = (0 until body.length).map { body.item(it) }.filterIsInstance<Element>().first()
         val name = op.localName
         require(kind == cd || kind == cm)
-        val catalogue = stations
-        val updateId = catalogue.size - diagnosticIndex
+        val snapshot = importedCatalogue
+        val catalogue = snapshot.stations
+        val updateId = snapshot.updateId
         val args = when (name) {
             "Browse" -> {
                 require(kind == cd)

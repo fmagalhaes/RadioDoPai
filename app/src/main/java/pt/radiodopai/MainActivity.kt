@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.uiState.collectAsStateWithLifecycle()
             val browser by model.browserState.collectAsStateWithLifecycle()
+            val manual by model.manualState.collectAsStateWithLifecycle()
             RadioTheme {
                 RadioScreen(
                     selected = state.selected,
@@ -64,8 +65,13 @@ class MainActivity : ComponentActivity() {
                     internetRadioAddress = state.sharing.internetRadioAddress,
                     internetRadioStatus = state.sharing.internetRadioStatus,
                     directPlayback = state.sharing.directPlayback,
-                    catalog = stations
+                    onAddManual = { model.openManualRadio() },
+                    onEditManual = model::openManualRadio,
+                    catalog = state.catalog
                 )
+                manual?.let {
+                    ManualRadioDialog(it, model::changeManualRadio, model::testManualRadio, model::saveManualRadio, model::deleteManualRadio, model::closeManualRadio)
+                }
             }
         }
     }

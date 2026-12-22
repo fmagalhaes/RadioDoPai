@@ -83,7 +83,7 @@ private fun normalizedName(name: String) = displayName(name).lowercase(Locale.RO
 // Local broadcasters often include their FM frequency in directory names.
 private fun portugueseRadioName(name: String) = normalizedName(name).replace(Regex("\\s+\\d{2,3}[.,]\\d(?:\\s*mhz|\\s*fm)?$"), "").trim()
 
-private fun webAddress(value: String): String? = runCatching {
+internal fun webAddress(value: String): String? = runCatching {
     val uri = URI(value.trim())
     require(uri.scheme in listOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.fragment == null)
     uri.toASCIIString()
@@ -210,7 +210,7 @@ internal object RadioBrowser {
 
 // The directory sometimes records the HTTP version of the same stream already
 // present in the curated catalogue as HTTPS. Keep its original path and source.
-private fun streamKey(address: String): String = runCatching {
+internal fun streamKey(address: String): String = runCatching {
     val uri = URI(address)
     val port = uri.port.takeUnless { it in listOf(-1, 80, 443) }?.let { ":$it" }.orEmpty()
     uri.host.lowercase(Locale.ROOT) + port + uri.rawPath.trimEnd('/') + uri.rawQuery?.let { "?$it" }.orEmpty()
@@ -258,7 +258,11 @@ internal fun saveImportedRadio(prefs: SharedPreferences, radio: ImportedRadio): 
         if (radio.preferred.format == "FLAC" && it.format != "FLAC") throw PreferredFormatUnavailable(it)
         return it
     }
-    val next = importedRadios + radio
+    persistImportedRadios(prefs, importedRadios + radio)
+    return radio.preferred
+}
+
+private fun persistImportedRadios(prefs: SharedPreferences, next: List<ImportedRadio>) {
     val rows = JSONArray()
     for (entry in next) {
         val streams = JSONArray()
@@ -272,5 +276,30 @@ internal fun saveImportedRadio(prefs: SharedPreferences, radio: ImportedRadio): 
     }
     check(prefs.edit().putString(SAVED_RADIOS, rows.toString()).commit())
     importedRadios = next
-    return radio.preferred
+}
+
+@Synchronized
+internal fun saveManualRadio(prefs: SharedPreferences, station: Station, editing: Boolean) {
+    require(station.isManual && !station.isLocal)
+    val duplicate = allStreams().firstOrNull {
+        it.path != station.path && !it.isLocal && streamKey(it.source) == streamKey(station.source)
+    }
+    require(duplicate == null) { "Esta emissão já está guardada em ${duplicate?.name}." }
+    val current = importedRadios
+    val radio = ImportedRadio(station.path, listOf(station))
+    if (editing) {
+        require(current.any { it.preferred.path == station.path }) { "Esta rádio já foi removida." }
+        persistImportedRadios(prefs, current.map { if (it.preferred.path == station.path) radio else it })
+    } else {
+        persistImportedRadios(prefs, current + radio)
+    }
+}
+
+@Synchronized
+internal fun deleteManualRadio(prefs: SharedPreferences, path: String) {
+    require(path.startsWith("manual-"))
+    persistImportedRadios(prefs, importedRadios.filterNot { it.preferred.path == path })
+    prefs.saveFavoritePaths(prefs.favoritePaths())
+    val bookmarks = prefs.getStringSet("vtunerBookmarks", emptySet()).orEmpty() - path
+    prefs.edit().putStringSet("vtunerBookmarks", bookmarks).apply()
 }

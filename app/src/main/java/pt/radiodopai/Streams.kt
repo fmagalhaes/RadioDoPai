@@ -157,8 +157,25 @@ internal fun publicStreamUrl(url: URL): Boolean = url.protocol in listOf("http",
         }
     }.getOrDefault(false)
 
+internal data class StreamProbe(val format: String, val name: String)
+
+internal fun detectStreamFormat(sample: ByteArray): String {
+    val magic = String(sample, 0, minOf(4, sample.size), Charsets.US_ASCII)
+    if (magic == "fLaC" || magic == "OggS") return "FLAC"
+    return listOf("AAC" to "audio/aac", "MP3" to "audio/mpeg").single { (_, mime) ->
+        runCatching { frameStart(sample, mime) }.isSuccess
+    }.first
+}
+
 class Feed(private val connections: MutableSet<HttpURLConnection>, private val active: () -> Boolean) {
-    private fun <T> read(url: URL, hls: Boolean = false, metadata: ((String) -> Unit)? = null, publicSource: Boolean = false, task: (InputStream) -> T): T {
+    private fun <T> read(
+        url: URL,
+        hls: Boolean = false,
+        metadata: ((String) -> Unit)? = null,
+        publicSource: Boolean = false,
+        onHeaders: (HttpURLConnection) -> Unit = {},
+        task: (InputStream) -> T
+    ): T {
         var current = url
         repeat(5) {
             if (!active()) throw InterruptedIOException()
@@ -189,6 +206,7 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                     current = next
                 } else {
                     require(c.responseCode == 200)
+                    onHeaders(c)
                     val interval = c.getHeaderFieldInt("icy-metaint", 0)
                     require(interval >= 0 && (interval == 0 || !hls))
                     require(!c.contentType.orEmpty().startsWith("text/html", true))
@@ -216,13 +234,19 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
     // Examine the incoming audio with the same framing code used by the Pioneer.
     internal fun probe(station: Station) {
         require(station.isImported && !station.isHls)
+        probe(station.source, station.format)
+    }
+
+    internal fun probe(source: String, expectedFormat: String? = null): StreamProbe {
+        var format = expectedFormat.orEmpty()
+        var name = ""
         val done = IOException("Amostra recebida")
         val sample = ByteArrayOutputStream()
         val limit = 2 * 1024 * 1024
         val deadline = System.nanoTime() + 20_000_000_000L
         fun confirmed(): Boolean {
             if (sample.size() < 8192) return false
-            if (station.format != "FLAC") return true
+            if (format != "FLAC") return true
             val bytes = sample.toByteArray()
             require(bytes[4].toInt() and 127 == 0 && bytes[5].toInt() == 0 && bytes[6].toInt() == 0 && bytes[7].toInt() == 34)
             var offset = 4
@@ -239,7 +263,9 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
             return false
         }
         try {
-            read(URL(station.source), publicSource = true) { input ->
+            read(URL(source), publicSource = true, onHeaders = { connection ->
+                name = connection.getHeaderField("icy-name").orEmpty().filterNot { it.isISOControl() }.trim().take(200)
+            }) { input ->
                 // Bound reads even for sources that send metadata indefinitely.
                 val bounded = object : FilterInputStream(input) {
                     private var received = 0
@@ -255,7 +281,21 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
                         return super.read(buffer, offset, minOf(length, limit - received)).also { if (it > 0) received += it }
                     }
                 }
-                relay(bounded, station.mime) { bytes, size ->
+                val audio = bounded.buffered(8192)
+                if (expectedFormat == null) {
+                    audio.mark(8192)
+                    val prefix = ByteArray(8192)
+                    java.io.DataInputStream(audio).readFully(prefix)
+                    audio.reset()
+                    format = detectStreamFormat(prefix)
+                }
+                val mime = when (format) {
+                    "FLAC" -> "audio/flac"
+                    "AAC" -> "audio/aac"
+                    "MP3" -> "audio/mpeg"
+                    else -> error("Formato incompatível")
+                }
+                relay(audio, mime) { bytes, size ->
                     require(sample.size() + size <= limit)
                     sample.write(bytes, 0, size)
                     if (confirmed()) throw done
@@ -265,6 +305,7 @@ class Feed(private val connections: MutableSet<HttpURLConnection>, private val a
             if (e !== done) throw e
         }
         require(confirmed())
+        return StreamProbe(format, name)
     }
 
     internal fun readFlac(station: Station, metadata: (String) -> Unit, directoryStation: Boolean = false, decode: (InputStream) -> Unit) {

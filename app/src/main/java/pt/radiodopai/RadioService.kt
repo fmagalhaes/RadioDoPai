@@ -75,8 +75,15 @@ class RadioService : Service() {
             return START_NOT_STICKY
         }
 
-        val canonical = stations.getOrElse(intent.getIntExtra("index", 0)) { stations.first() }
-        val station = stationFormats(canonical).find { it.path == intent.getStringExtra("formatPath") } ?: canonical
+        val formatPath = intent.getStringExtra("formatPath")
+        val station = if (formatPath != null) {
+            allStreams().find { it.path == formatPath } ?: run {
+                if (session == null) stopSelf(startId)
+                return START_NOT_STICKY
+            }
+        } else {
+            stations.getOrElse(intent.getIntExtra("index", 0)) { stations.first() }
+        }
         val command = Command(if (intent.action == SWITCH) PLAY else intent.action, station)
         session?.let {
             if (command.mode != INTERNET_RADIO) RadioSharing.update { it.copy(directPlayback = command.mode == PLAY) }

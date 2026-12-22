@@ -6,13 +6,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,6 +27,52 @@ import org.junit.runner.RunWith
 class RadioBrowserScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun opensManualFormTestsAndSavesAnEmission() {
+        var saved: ManualRadioDraft? = null
+        compose.setContent {
+            var draft by remember { mutableStateOf<ManualRadioDraft?>(null) }
+            RadioTheme {
+                RadioScreen(
+                    selected = 0,
+                    stream = stations.first(),
+                    status = "Pronto",
+                    detail = "",
+                    sharing = false,
+                    phoneState = "",
+                    onStationSelected = {},
+                    onFormatSelected = {},
+                    onPlayPioneer = {},
+                    onPlayPhone = {},
+                    onStopPhone = {},
+                    onStopSharing = {},
+                    onManual = {},
+                    onAddManual = { draft = ManualRadioDraft() }
+                )
+                draft?.let { current ->
+                    ManualRadioDialog(current, { draft = it }, {
+                        draft = current.copy(name = "Rádio exemplo", probe = StreamProbe("FLAC", "Rádio exemplo"))
+                    }, {
+                        saved = current
+                        draft = null
+                    }, {}, { draft = null })
+                }
+            }
+        }
+        compose.onNodeWithText("Rádios").performClick()
+        compose.onNodeWithContentDescription("Adicionar rádio").performClick()
+        compose.onNodeWithText("Guardar").assertIsNotEnabled()
+        compose.onNodeWithText("URL da emissão").performTextInput("https://example.com/live")
+        compose.onNodeWithText("Testar emissão").performClick()
+        compose.onNodeWithText("Emissão confirmada · FLAC").assertIsDisplayed()
+        compose.onNodeWithText("Guardar").performClick()
+        compose.runOnIdle {
+            assertEquals("https://example.com/live", saved?.url)
+            assertEquals("Rádio exemplo", saved?.name)
+            assertTrue(saved?.favorite == true)
+        }
+    }
 
     @Test
     fun opensDiscoveryFiltersAndSelectsRadio() {

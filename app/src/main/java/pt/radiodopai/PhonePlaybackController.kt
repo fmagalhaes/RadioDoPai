@@ -144,6 +144,10 @@ internal class PhonePlaybackController(
         }
     }
 
+    fun stopIfStation(path: String) {
+        if (mutablePlayback.value?.streamPath == path || controller?.currentMediaItem?.mediaId == path) stop()
+    }
+
     fun stop() {
         playRequest = null
         mutablePlayback.value = null

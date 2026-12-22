@@ -49,6 +49,59 @@ class RadioViewModelTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun manualRadiosUpdateTheVisibleCatalogAndKeepSelectionAfterDeletion() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[RadioViewModel::class.java] }
+        val prefs = compose.activity.getSharedPreferences(PREFS, 0)
+        val remembered = prefs.getString("lastPath", null)
+        val previousFavorites = prefs.favoritePaths()
+        val original = importedRadios
+        val originalPaths = stations.map { it.path }
+        try {
+            compose.runOnIdle {
+                model.openManualRadio()
+                model.changeManualRadio(ManualRadioDraft(url = "https://example.com/manual-test-1", name = "Rádio manual teste 1", favorite = false, probe = StreamProbe("FLAC", "")))
+                model.saveManualRadio()
+                model.openManualRadio()
+                model.changeManualRadio(ManualRadioDraft(url = "https://example.com/manual-test-2", name = "Rádio manual teste 2", probe = StreamProbe("MP3", "")))
+                model.saveManualRadio()
+            }
+            compose.waitUntil(5000) { model.uiState.value.catalog.size == originalPaths.size + 2 }
+            val first = stations[originalPaths.size]
+            val second = stations.last()
+            assertFalse(first.path in model.uiState.value.favorites)
+            assertTrue(second.path in model.uiState.value.favorites)
+            compose.runOnIdle {
+                model.chooseStation(stations.lastIndex)
+                model.openManualRadio(first)
+                model.deleteManualRadio()
+            }
+            compose.waitUntil(5000) { model.uiState.value.catalog.size == originalPaths.size + 1 }
+            assertEquals(second, model.uiState.value.catalog[model.uiState.value.selected])
+            assertEquals(second, model.uiState.value.stream)
+            compose.runOnIdle {
+                model.openManualRadio(second)
+                model.changeManualRadio(requireNotNull(model.manualState.value).copy(name = "Rádio editada"))
+                model.saveManualRadio()
+            }
+            compose.waitUntil(5000) { model.uiState.value.stream.name == "Rádio editada" }
+            assertEquals(second.path, model.uiState.value.stream.path)
+            compose.runOnIdle {
+                model.openManualRadio(stations.last())
+                model.deleteManualRadio()
+            }
+            compose.waitUntil(5000) { model.uiState.value.catalog.size == originalPaths.size }
+            assertEquals(stations.first(), model.uiState.value.stream)
+            assertEquals(originalPaths, model.uiState.value.catalog.map { it.path })
+        } finally {
+            compose.runOnIdle {
+                importedRadios.filter { it !in original && it.preferred.isManual }.forEach { deleteManualRadio(prefs, it.preferred.path) }
+                prefs.saveFavoritePaths(previousFavorites)
+                prefs.edit().putString("lastPath", remembered).apply()
+            }
+        }
+    }
+
+    @Test
     fun allStationsAndFormatsHaveLogosAndProviderMetadataIsParsed() {
         for (station in stations.filterNot { it.isLocal || it.isImported }) {
             val logo = stationLogoResource(station)

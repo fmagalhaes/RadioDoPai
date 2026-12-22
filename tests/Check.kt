@@ -80,6 +80,7 @@ fun main(args:Array<String>){
     val alternative = xml(Catalog("http://127.0.0.1:1234", test.size).meta(jbFormats[1]).toByteArray())
     check(alternative.value("res") == "http://127.0.0.1:1234/jb-alternative.aac")
     val originalPaths = stations.map { it.path }
+    val initialUpdateId = importedCatalogue.updateId
     val discovered = Station("Rádio descoberta", "rb-00000000-0000-0000-0000-000000000001.flac", "https://example.org/flac", PT)
     val discoveredMp3 = discovered.copy(path = "rb-00000000-0000-0000-0000-000000000002.mp3", source = "https://example.org/mp3")
     val dynamicVtuner = VtunerCatalog("http://127.0.0.1:8080", "1234", emptySet(), { listOf(discovered.path) }) {}
@@ -88,7 +89,7 @@ fun main(args:Array<String>){
     check(stations[diagnosticIndex].isLocal)
     check(discoveredMp3.canonicalPath() == discovered.path && discoveredMp3 in allStreams())
     val updated = xml(catalog.soap(cd, browse.toByteArray()).toByteArray())
-    check(updated.value("TotalMatches") == "31" && updated.value("UpdateID") == "2")
+    check(updated.value("TotalMatches") == "31" && updated.value("UpdateID") == (initialUpdateId + 1).toString())
     check(updated.value("Result").contains("id=\"${discovered.path}\"") && !updated.value("Result").contains("id=\"${discoveredMp3.path}\""))
     val menuRequest = VtunerRequest.parse("/ytuner/mystations/favoritas", "127.0.0.1:8080", dynamicVtuner.base)!!
     val discoveredMenu = xml(dynamicVtuner.respond(menuRequest)!!.body.toByteArray())

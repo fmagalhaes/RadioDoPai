@@ -27,9 +27,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +72,8 @@ internal fun RadioCatalogScreen(
     onFavoriteChanged: (Int, Boolean) -> Unit,
     onFavoriteMoved: (Int, Int) -> Unit,
     catalog: List<Station>,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    onEditManual: ((Station) -> Unit)? = null
 ) {
     var group by rememberSaveable { mutableStateOf(FAV) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -101,7 +104,7 @@ internal fun RadioCatalogScreen(
     }
     val list: @Composable () -> Unit = {
         key(group, query) {
-            CatalogStationList(group, query, selected, favorites, onFavoriteChanged, onFavoriteMoved, catalog, onSelect)
+            CatalogStationList(group, query, selected, favorites, onFavoriteChanged, onFavoriteMoved, catalog, onSelect, onEditManual)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -131,7 +134,8 @@ private fun CatalogStationList(
     onFavoriteChanged: (Int, Boolean) -> Unit,
     onFavoriteMoved: (Int, Int) -> Unit,
     catalog: List<Station>,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    onEditManual: ((Station) -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -188,8 +192,9 @@ private fun CatalogStationList(
                     modifier = Modifier.graphicsLayer { alpha = if (drag.activeIndex == index) 0f else 1f },
                     onFavoriteChanged = { onFavoriteChanged(index, it) },
                     onSelect = { onSelect(index) },
+                    onEdit = if (station.isManual && onEditManual != null) ({ onEditManual(station) }) else null,
                     trailing = if (reorderable) {
-                        { FavoriteDragHandle(index, indices, drag, onFavoriteMoved) }
+                        { FavoriteDragHandle(index, station.name, indices, drag, onFavoriteMoved) }
                     } else {
                         null
                     }
@@ -213,6 +218,7 @@ private fun CatalogStationList(
                 modifier = Modifier.offset { IntOffset(0, drag.top.roundToInt()) }.clearAndSetSemantics {},
                 onFavoriteChanged = {},
                 onSelect = {},
+                onEdit = if (station.isManual && onEditManual != null) ({}) else null,
                 trailing = {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         Icon(painterResource(R.drawable.ic_drag_handle), null)
@@ -233,7 +239,8 @@ private fun CatalogStationRow(
     floating: Boolean = false,
     onFavoriteChanged: (Boolean) -> Unit,
     onSelect: () -> Unit,
-    trailing: (@Composable () -> Unit)?
+    trailing: (@Composable () -> Unit)?,
+    onEdit: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -262,6 +269,7 @@ private fun CatalogStationRow(
             ),
             modifier = Modifier.weight(1f).selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
         )
+        if (onEdit != null) IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Editar ${station.name}") }
         FavoriteButton(station, favorite, onFavoriteChanged)
         trailing?.invoke()
     }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -125,7 +126,9 @@ fun RadioScreen(
     onOpenBrowser: () -> Unit = {},
     onCloseBrowser: () -> Unit = {},
     directPlayback: Boolean = false,
-    catalog: List<Station> = stations
+    catalog: List<Station> = stations,
+    onAddManual: (() -> Unit)? = null,
+    onEditManual: ((Station) -> Unit)? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(RadioDestination.LISTEN) }
     var visited by rememberSaveable { mutableStateOf(arrayListOf(RadioDestination.LISTEN.name)) }
@@ -194,6 +197,9 @@ fun RadioScreen(
                                     dialog = "discovery"
                                 }) { Text("Descobrir rádios") }
                             }
+                            if (activeScreen == RadioDestination.RADIOS && onAddManual != null) {
+                                IconButton(onClick = onAddManual) { Icon(Icons.Filled.Add, "Adicionar rádio") }
+                            }
                         }
                     )
                     val screens = RadioDestination.entries.filter { it.name in visited || it == activeScreen }
@@ -231,6 +237,7 @@ fun RadioScreen(
                                                     onFavoriteChanged,
                                                     onFavoriteMoved,
                                                     catalog = catalog,
+                                                    onEditManual = onEditManual,
                                                     onSelect = {
                                                         onStationSelected(it)
                                                         if (directPlayback || pioneerPlayback != null || phonePlayback != null) {
