@@ -97,16 +97,7 @@ internal class PhonePlaybackController(
         mutablePlayback.value = if (station != null && player.playWhenReady && player.playerError == null &&
             (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
         ) {
-            val track = streamTrack(station, metadata.title?.toString())?.let {
-                val artist = metadata.artist?.toString()?.takeIf(String::isNotBlank)
-                it.copy(
-                    title = if (artist != null) metadata.title.toString() else it.title,
-                    artist = artist ?: it.artist,
-                    album = metadata.albumTitle?.toString().orEmpty(),
-                    coverUrl = metadata.artworkUri?.toString(),
-                    coverData = metadata.artworkData?.takeIf { data -> data.size <= 2 * 1024 * 1024 }
-                )
-            }
+            val track = metadata.streamTrack(station)
             PlaybackInfo(station.path, track)
         } else {
             null

@@ -1,6 +1,7 @@
 package pt.radiodopai
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -10,9 +11,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+internal const val OPEN_PHONE_PLAYER = "pt.radiodopai.OPEN_PHONE_PLAYER"
+
 class MainActivity : ComponentActivity() {
+    private var openPlayerRequest by mutableIntStateOf(0)
     private val model: RadioViewModel by viewModels()
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         model.executePendingAction()
@@ -31,6 +37,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.getBooleanExtra(OPEN_PHONE_PLAYER, false)) openPlayerRequest++
         enableEdgeToEdge()
         setContent {
             val state by model.uiState.collectAsStateWithLifecycle()
@@ -67,12 +74,19 @@ class MainActivity : ComponentActivity() {
                     directPlayback = state.sharing.directPlayback,
                     onAddManual = { model.openManualRadio() },
                     onEditManual = model::openManualRadio,
-                    catalog = state.catalog
+                    catalog = state.catalog,
+                    openPlayerRequest = openPlayerRequest
                 )
                 manual?.let {
                     ManualRadioDialog(it, model::changeManualRadio, model::testManualRadio, model::saveManualRadio, model::deleteManualRadio, model::closeManualRadio)
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(OPEN_PHONE_PLAYER, false)) openPlayerRequest++
     }
 }

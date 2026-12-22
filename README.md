@@ -48,6 +48,8 @@ Os logótipos das rádios aparecem no leitor e no catálogo. Os das 29 rádios i
 
 Durante a reprodução, o separador **Ouvir** mostra o título, o artista e, quando identificados, o álbum e a sua capa. A informação acompanha a emissão tanto no telemóvel como no Pioneer, incluindo a escolha pelo MUSIC SERVER. A app recebe os metadados da emissão e consulta os serviços em direto da Radio Paradise, BBC Radio 6 Music, Rádio Comercial, M80, Smooth FM e Cidade FM. Quando falta a capa e estão identificados o artista e a música, procura uma edição correspondente no catálogo público da Deezer. Se a rádio não fornecer informação musical ou não existir uma correspondência, aparece o logótipo da estação. A informação dos serviços em direto pode ter algum desfasamento em relação ao áudio devido à memória intermédia do leitor.
 
+Durante a reprodução no telemóvel, toca no leitor multimédia das notificações para regressar ao separador **Ouvir**. O leitor do Android apresenta a estação e o formato, o título e o artista da música quando disponíveis, e a capa do álbum ou o logótipo da rádio. A informação continua a ser atualizada em segundo plano; os detalhes que cabem no leitor dependem da versão do Android.
+
 ## Primeiro ensaio
 
 1. Repõe DHCP On no Pioneer se ele ainda apontar para o portátil como DNS. Desliga os servidores antigos para não confundir as listas. Não é preciso alterar o router.

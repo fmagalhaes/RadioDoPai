@@ -60,7 +60,7 @@ internal fun RadioPlayerScreen(
     val typography = MaterialTheme.typography
     val current = pioneerPlayback?.takeIf { it.streamPath == stream.path }
         ?: phonePlayback?.takeIf { it.streamPath == stream.path }
-    val currentDetails = nowPlayingDetails(stream, current)
+    val currentDetails = nowPlayingDetails(stream, current, pollStation = current === pioneerPlayback)
     val phoneActive = phonePlayback != null || phoneState.startsWith("Em pausa no telemóvel")
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 680.dp || (maxHeight < 480.dp && maxWidth >= 520.dp)
@@ -139,7 +139,7 @@ internal fun RadioPlayerScreen(
                     Text(phoneState, style = typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
                 if (phonePlayback != null && phonePlayback.streamPath != stream.path) {
-                    NowPlayingPanel(phonePlayback, showStation = true)
+                    NowPlayingPanel(phonePlayback, showStation = true, pollStation = false)
                 }
                 if (current != null && !station.isLocal) {
                     TrackDetails(currentDetails)

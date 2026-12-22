@@ -3,11 +3,13 @@ package pt.radiodopai
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,10 +25,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -300,6 +305,64 @@ class RadioViewModelTest {
         }
         compose.waitUntil(5000) {
             model.uiState.value.phoneStatus == "Reprodução no telemóvel parada."
+        }
+    }
+
+    @Test
+    fun phoneMediaSessionShowsStationAndTrackAndOpensPlayer() {
+        val future = compose.runOnIdle {
+            val context = compose.activity
+            MediaController.Builder(context, SessionToken(context, ComponentName(context, PhonePlaybackService::class.java))).buildAsync()
+        }
+        val player = future.get(5, TimeUnit.SECONDS)
+        val station = stations.single { it.path == "cheese.flac" }
+        val artwork = ByteArrayOutputStream().also { output ->
+            Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.BLUE)
+                compress(Bitmap.CompressFormat.PNG, 100, output)
+                recycle()
+            }
+        }.toByteArray()
+        val uri = "android.resource://${compose.activity.packageName}/${R.raw.teste}"
+        try {
+            compose.runOnIdle {
+                val metadata = MediaMetadata.Builder().setTitle("Música de teste").setArtist("Artista de teste").setAlbumTitle("Álbum de teste")
+                    .setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()
+                player.setMediaItem(MediaItem.Builder().setMediaId(station.path).setUri(uri).setMediaMetadata(metadata).build())
+                player.prepare()
+                player.play()
+            }
+            compose.waitUntil(10000) {
+                compose.runOnIdle { player.mediaMetadata.artworkDataType == MediaMetadata.PICTURE_TYPE_FRONT_COVER && player.mediaMetadata.artist == "Artista de teste · ${station.label}" }
+            }
+            compose.runOnIdle {
+                val metadata = player.mediaMetadata
+                assertEquals("Música de teste", metadata.title)
+                assertEquals(station.name, metadata.station)
+                assertEquals("Artista de teste", metadata.streamTrack(station)?.artist)
+                assertEquals("Álbum de teste", metadata.albumTitle)
+                assertTrue(metadata.artworkData?.isNotEmpty() == true)
+            }
+            compose.onNodeWithTag("nav-RADIOS").performClick()
+            compose.runOnIdle { requireNotNull(player.sessionActivity).send() }
+            compose.onNodeWithTag("nav-LISTEN").assertIsSelected()
+
+            val next = stations.last { it.isLocal }
+            compose.runOnIdle {
+                player.setMediaItem(MediaItem.Builder().setMediaId(next.path).setUri(uri).build())
+                player.prepare()
+                player.play()
+            }
+            compose.waitUntil(5000) { compose.runOnIdle { player.mediaMetadata.title == next.label } }
+            compose.runOnIdle {
+                assertEquals(MediaMetadata.PICTURE_TYPE_PUBLISHER_STUDIO_LOGO, player.mediaMetadata.artworkDataType)
+                assertNull(player.mediaMetadata.streamTrack(next))
+            }
+        } finally {
+            compose.runOnIdle {
+                player.stop()
+                MediaController.releaseFuture(future)
+            }
         }
     }
 

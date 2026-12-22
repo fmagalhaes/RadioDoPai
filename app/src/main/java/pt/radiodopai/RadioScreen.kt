@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -128,7 +129,8 @@ fun RadioScreen(
     directPlayback: Boolean = false,
     catalog: List<Station> = stations,
     onAddManual: (() -> Unit)? = null,
-    onEditManual: ((Station) -> Unit)? = null
+    onEditManual: ((Station) -> Unit)? = null,
+    openPlayerRequest: Int = 0
 ) {
     var destination by rememberSaveable { mutableStateOf(RadioDestination.LISTEN) }
     var visited by rememberSaveable { mutableStateOf(arrayListOf(RadioDestination.LISTEN.name)) }
@@ -142,6 +144,13 @@ fun RadioScreen(
         if (destination != target) focus.clearFocus()
         if (target.name !in visited) visited = ArrayList(visited + target.name)
         destination = target
+    }
+    LaunchedEffect(openPlayerRequest) {
+        if (openPlayerRequest != 0) {
+            if (dialog == "discovery") onCloseBrowser()
+            dialog = null
+            navigate(RadioDestination.LISTEN)
+        }
     }
     BackHandler(destination != RadioDestination.LISTEN) {
         if (destination == RadioDestination.PIONEER && pioneerPage != PioneerPage.OVERVIEW) {
@@ -390,12 +399,13 @@ internal fun StationLogo(station: Station, modifier: Modifier = Modifier) {
 internal data class NowPlayingDetails(val track: TrackInfo? = null, val artwork: AlbumArtwork? = null)
 
 @Composable
-internal fun nowPlayingDetails(station: Station, playback: PlaybackInfo?): NowPlayingDetails {
+internal fun nowPlayingDetails(station: Station, playback: PlaybackInfo?, pollStation: Boolean = true): NowPlayingDetails {
     if (playback == null || station.isLocal) return NowPlayingDetails()
     return key(station.path) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        val radioTrack by produceState<TrackInfo?>(null, station.canonicalPath()) {
-            if (hasStationMetadata(station)) {
+        val radioTrack by produceState<TrackInfo?>(null, station.canonicalPath(), pollStation) {
+            value = null
+            if (pollStation && hasStationMetadata(station)) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         value = NowPlaying.stationTrack(station)
@@ -406,7 +416,7 @@ internal fun nowPlayingDetails(station: Station, playback: PlaybackInfo?): NowPl
         }
         val track = radioTrack ?: playback.track
         val artwork = key(track) {
-            val cover by produceState<AlbumArtwork?>(null, track) { value = track?.let { NowPlaying.cover(it) } }
+            val cover by produceState<AlbumArtwork?>(null, track) { value = track?.takeIf { pollStation || it.coverData != null }?.let { NowPlaying.cover(it) } }
             cover
         }
         NowPlayingDetails(track, artwork)
@@ -440,10 +450,10 @@ internal fun TrackDetails(details: NowPlayingDetails, showStation: String? = nul
 }
 
 @Composable
-internal fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false) {
+internal fun NowPlayingPanel(playback: PlaybackInfo, showStation: Boolean = false, pollStation: Boolean = true) {
     val station = allStreams().find { it.path == playback.streamPath } ?: playback.station ?: return
     if (station.isLocal) return
-    val details = nowPlayingDetails(station, playback)
+    val details = nowPlayingDetails(station, playback, pollStation)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         RadioArtwork(station, details.artwork, Modifier.size(64.dp))
         Box(Modifier.weight(1f)) { TrackDetails(details, showStation = station.name.takeIf { showStation }) }
