@@ -103,14 +103,15 @@ internal object NowPlaying {
         }
     }
 
-    suspend fun cover(track: TrackInfo): AlbumArtwork? = withContext(Dispatchers.IO) {
+    suspend fun cover(track: TrackInfo, allowLookup: Boolean = true): AlbumArtwork? = withContext(Dispatchers.IO) {
         track.coverData?.let(::decodeImage)?.let { return@withContext AlbumArtwork(it, track.album) }
+        if (!allowLookup && track.coverUrl == null) return@withContext null
         lookup.withLock {
             covers.get(track)?.let { return@withLock it }
             if ((misses.get(track) ?: 0L) > System.currentTimeMillis()) return@withLock null
             val artwork = safely {
                 track.coverUrl?.takeIf { allowedImage(URL(it)) }?.let { downloadImage(it) }?.let { AlbumArtwork(it, track.album) }
-            } ?: safely { findAlbumCover(track) }
+            } ?: if (allowLookup) safely { findAlbumCover(track) } else null
             if (artwork == null) {
                 misses.put(track, System.currentTimeMillis() + 5 * 60_000L)
             } else {
@@ -137,7 +138,7 @@ internal object NowPlaying {
         String(download(url, 512 * 1024) { it.host in setOf("api.radioparadise.com", "api.deezer.com", "rms.api.bbc.co.uk") }, Charsets.UTF_8)
     )
 
-    private fun allowedImage(url: URL): Boolean = url.host in setOf("img.radioparadise.com", "cdn-images.dzcdn.net", "bauermedia.pt", "cmfs.bauermedia.pt")
+    private fun allowedImage(url: URL): Boolean = url.host in setOf("img.radioparadise.com", "cdn-images.dzcdn.net", "bauermedia.pt", "cmfs.bauermedia.pt", "i.scdn.co")
 
     private fun downloadImage(url: String): Bitmap? = decodeImage(download(url, 2 * 1024 * 1024, ::allowedImage))
 

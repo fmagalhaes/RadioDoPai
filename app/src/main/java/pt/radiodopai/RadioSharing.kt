@@ -12,6 +12,7 @@ data class SharingState(
     val playback: PlaybackInfo? = null,
     val internetRadioAddress: String = "",
     val internetRadioStatus: String = "",
+    val spotify: SpotifyUiState = SpotifyUiState(),
     val catalogSize: Int = stations.size,
     val catalogRevision: Int = importedCatalogue.updateId
 )

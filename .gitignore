@@ -17,6 +17,24 @@ captures/
 *.ap_
 *.jks
 *.keystore
+*.p12
+*.pfx
+keystore.properties
+signing.properties
+app/release/
+
+# Private credentials and local Spotify runtime
+/.local-spotify/
+credentials/
+.env
+.env.*
+*.key
+*.pem
+api_key
+spotify-test-key
+*soloist*key*.txt
+soloist
+runtime.tar
 
 # Local test outputs documented in README.md
 /teste.ogg
@@ -25,6 +43,9 @@ captures/
 /direto.flac
 /original.pcm
 /saida.pcm
+/spotify-original.pcm
+/spotify-decodificado.pcm
+/spotify.flac
 
 # Operating system files
 .DS_Store

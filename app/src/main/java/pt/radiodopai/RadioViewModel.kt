@@ -301,11 +301,28 @@ class RadioViewModel(
             .putExtra("index", selected)
             .putExtra("formatPath", stream.path)
         try {
-            if (mode == END || mode == SWITCH) context.startService(command) else context.startForegroundService(command)
+            if (mode == END || mode == SWITCH || mode == SPOTIFY_STOP) context.startService(command) else context.startForegroundService(command)
             if (mode != SWITCH && mode != INTERNET_RADIO) RadioSharing.update { it.copy(directPlayback = mode == PLAY) }
         } catch (_: Exception) {
             RadioSharing.update { it.copy(status = "Abre a aplicação e volta a tentar.") }
         }
+    }
+
+    fun startSpotify(key: String, allowLossy: Boolean) {
+        val context = getApplication<Application>()
+        val runtime = SpotifyRuntime(context)
+        try {
+            context.startForegroundService(
+                Intent(context, RadioService::class.java).setAction(SPOTIFY_START)
+                    .putExtra("spotifyKey", key.trim()).putExtra("spotifyAllowLossy", allowLossy)
+            )
+        } catch (_: Exception) {
+            RadioSharing.update { it.copy(spotify = SpotifyUiState(supported = runtime.supported, configured = runtime.configured, status = "Abre a aplicação e volta a tentar.")) }
+        }
+    }
+
+    fun stopSpotify() {
+        execute(SPOTIFY_STOP)
     }
 
     fun stopPhone() = phone.stop()

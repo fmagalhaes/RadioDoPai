@@ -11,26 +11,38 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 internal enum class PioneerPage(val title: String) {
     OVERVIEW("Pioneer N-30"),
     MUSIC_SERVER("Music Server"),
     INTERNET_RADIO("Internet Radio"),
+    SPOTIFY("Spotify Connect"),
     DIAGNOSTIC("Diagnóstico")
 }
 
@@ -48,7 +60,10 @@ internal fun PioneerScreen(
     onInternetRadio: () -> Unit,
     onStopSharing: () -> Unit,
     onDiagnostic: () -> Unit,
-    onConfigure: () -> Unit
+    onConfigure: () -> Unit,
+    spotify: SpotifyUiState = SpotifyUiState(),
+    onStartSpotify: ((String, Boolean) -> Unit)? = null,
+    onStopSpotify: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -80,9 +95,13 @@ internal fun PioneerScreen(
                                 internetRadio(Modifier.fillMaxWidth())
                             }
                             PioneerOption("Diagnóstico", "Verificar a reprodução e a ligação.", Modifier.fillMaxWidth()) { onPage(PioneerPage.DIAGNOSTIC) }
+                            if (onStartSpotify != null) {
+                                PioneerOption("Spotify Connect", "Ouvir música do Spotify no Pioneer · experimental", Modifier.fillMaxWidth()) { onPage(PioneerPage.SPOTIFY) }
+                            }
                         }
                         PioneerPage.MUSIC_SERVER -> {
                             Text("Usa o comando do N-30 para escolher MUSIC SERVER › Radio do Pai Android. A lista inclui as rádios guardadas no formato preferido.", style = typography.bodyLarge)
+                            if (spotify.active) Text("Spotify está disponível no fim da lista.", style = typography.bodyMedium)
                             if (sharing && detail.isNotEmpty()) {
                                 Text("Lista disponível no Music Server", style = typography.titleMedium, color = colors.primary)
                                 if (directPlayback) {
@@ -126,6 +145,7 @@ internal fun PioneerScreen(
                             }
                             Text("Depois, toca em Ouvir no Pioneer ou Ouvir no telemóvel. Também podes escolher a faixa 30 no Music Server.", style = typography.bodyMedium)
                         }
+                        PioneerPage.SPOTIFY -> SpotifySettings(spotify, onStartSpotify ?: { _, _ -> }, onStopSpotify)
                     }
                     Text("Estado da partilha", style = typography.titleMedium)
                     Text(status, style = typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -137,6 +157,61 @@ internal fun PioneerScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SpotifySettings(state: SpotifyUiState, start: (String, Boolean) -> Unit, stop: () -> Unit) {
+    var secret by remember { mutableStateOf("") }
+    var changeKey by remember { mutableStateOf(false) }
+    var allowLossy by rememberSaveable { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+    Text("Experimental", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
+    Text("Escolhe $SPOTIFY_NAME no Spotify. A música é enviada ao Pioneer em FLAC. Podes também escolher Spotify no menu MUSIC SERVER.")
+    if (!state.supported) {
+        Text("O motor Spotify requer uma compilação ARM64 com as bibliotecas de compatibilidade instaladas.")
+        return
+    }
+    if (!state.active) {
+        if (!state.configured || changeKey) {
+            OutlinedTextField(
+                value = secret,
+                onValueChange = { secret = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Chave pessoal do Spotify Soloist") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                singleLine = true
+            )
+            OutlinedButton(onClick = { uriHandler.openUri("https://developer.spotify.com/dashboard/soloist") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Criar chave no Spotify")
+            }
+            Text("A configuração da chave requer Spotify Premium.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            OutlinedButton(onClick = { changeKey = true }, modifier = Modifier.fillMaxWidth()) { Text("Alterar chave") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = allowLossy, onCheckedChange = { allowLossy = it })
+            Text("Permitir fontes Spotify com perdas")
+        }
+        Button(
+            onClick = {
+                start(secret, allowLossy)
+                secret = ""
+                changeKey = false
+            },
+            enabled = secret.isNotBlank() || (state.configured && !changeKey),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        ) { Text("Ativar Spotify Connect") }
+    } else {
+        Text(if (state.paired) "Conta Spotify ligada" else "À espera da ligação ao Spotify")
+        OutlinedButton(onClick = stop, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Parar Spotify") }
+    }
+    Text(state.status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (state.quality.isNotEmpty()) Text(state.quality, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    state.track?.let { track ->
+        Text(track.title, style = MaterialTheme.typography.titleMedium)
+        if (track.artist.isNotBlank()) Text(track.artist)
     }
 }
 

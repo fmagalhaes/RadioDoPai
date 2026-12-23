@@ -71,6 +71,35 @@ fun main(args:Array<String>){
     check(catalogReply.value("TotalMatches") == "30")
     val catalogItems = xml(catalogReply.value("Result").toByteArray()).getElementsByTagNameNS("*", "item")
     check((0 until catalogItems.length).map { (catalogItems.item(it) as org.w3c.dom.Element).getAttribute("id") } == stations.map { it.path })
+    catalog.enableSpotify(true)
+    val spotifyReply = xml(catalog.soap(cd, browse.toByteArray()).toByteArray())
+    val spotifyItems = xml(spotifyReply.value("Result").toByteArray()).getElementsByTagNameNS("*", "item")
+    check(spotifyReply.value("TotalMatches") == "31")
+    check((0 until spotifyItems.length).map { (spotifyItems.item(it) as org.w3c.dom.Element).getAttribute("id") } == stations.map { it.path } + "spotify.flac")
+    check(xml(catalog.meta(spotifyStation).toByteArray()).value("res") == "${catalog.base}/spotify.flac")
+    check(spotifyReply.value("UpdateID").toInt() > catalogReply.value("UpdateID").toInt())
+    catalog.enableSpotify(false)
+    check(xml(catalog.soap(cd, browse.toByteArray()).toByteArray()).value("TotalMatches") == "30")
+    if (args.size >= 6) {
+        val encoder = LiveFlac24()
+        val random = java.util.Random(24)
+        File(args[4]).outputStream().use { original ->
+            File(args[5]).outputStream().use { flac ->
+                flac.write(encoder.header())
+                repeat(140) {
+                    val samples = IntArray(SPOTIFY_BLOCK * 2) { random.nextInt(16777216) - 8388608 }
+                    samples[0] = -8388608
+                    samples[1] = 8388607
+                    samples.forEach { value ->
+                        original.write(value)
+                        original.write(value shr 8)
+                        original.write(value shr 16)
+                    }
+                    flac.write(encoder.encode(samples))
+                }
+            }
+        }
+    }
     for (stream in alternativeStreams.values.flatten()) {
         val meta = xml(catalog.meta(stream).toByteArray())
         val resource = meta.getElementsByTagNameNS("*", "res").item(0) as org.w3c.dom.Element
@@ -80,7 +109,7 @@ fun main(args:Array<String>){
     val alternative = xml(Catalog("http://127.0.0.1:1234", test.size).meta(jbFormats[1]).toByteArray())
     check(alternative.value("res") == "http://127.0.0.1:1234/jb-alternative.aac")
     val originalPaths = stations.map { it.path }
-    val initialUpdateId = importedCatalogue.updateId
+    val initialUpdateId = xml(catalog.soap(cd, browse.toByteArray()).toByteArray()).value("UpdateID").toInt()
     val discovered = Station("Rádio descoberta", "rb-00000000-0000-0000-0000-000000000001.flac", "https://example.org/flac", PT)
     val discoveredMp3 = discovered.copy(path = "rb-00000000-0000-0000-0000-000000000002.mp3", source = "https://example.org/mp3")
     val dynamicVtuner = VtunerCatalog("http://127.0.0.1:8080", "1234", emptySet(), { listOf(discovered.path) }) {}
@@ -257,6 +286,19 @@ fun main(args:Array<String>){
         check(reply.value("TotalMatches")==stations.size.toString() && reply.value("NumberReturned")=="2")
         val item=xml(reply.value("Result").toByteArray())
         check(item.value("title")=="01 Mellow Mix FLAC" && item.value("res")=="$base/mellow.flac")
+        val spotifySource = SpotifyLiveSource {}
+        srv.setSpotifySource(spotifySource)
+        val spotifyPcm = java.nio.ByteBuffer.allocate(SPOTIFY_BLOCK * 2 * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        repeat(SPOTIFY_BLOCK * 2) { spotifyPcm.putFloat((it - 1024) / 8388608f) }
+        spotifySource.push(spotifyPcm.array(), 2)
+        val spotifyHttp = URL("$base/spotify.flac").openConnection() as HttpURLConnection
+        spotifyHttp.readTimeout = 8000
+        val encoded = spotifyHttp.inputStream.use { it.readBytes() }
+        check(spotifyHttp.contentType == "audio/flac")
+        val expectedEncoder = LiveFlac24()
+        check(encoded.contentEquals(expectedEncoder.header() + expectedEncoder.encode(IntArray(SPOTIFY_BLOCK * 2) { it - 1024 })))
+        srv.setSpotifySource(null)
+        check((URL("$base/spotify.flac").openConnection() as HttpURLConnection).responseCode == 404)
         val fake=HttpServer.create(InetSocketAddress(ip,0),0)
         val requests=java.util.concurrent.CopyOnWriteArrayList<String>()
         val desc="""<root xmlns="urn:schemas-upnp-org:device-1-0"><device><manufacturer>PIONEER</manufacturer><modelName>N-30</modelName><serviceList><service><serviceType>${service("AVTransport")}</serviceType><controlURL>/av</controlURL></service></serviceList></device></root>"""
@@ -281,6 +323,12 @@ fun main(args:Array<String>){
             }
             check(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
             check(requests.size == 1 && xml(requests[0].toByteArray()).value("CurrentURI") == "$base/mellow.flac")
+            requests.clear()
+            srv.setSpotifySource(SpotifyLiveSource {})
+            p.play(spotifyStation, srv.catalog)
+            check(requests.size == 2 && xml(requests[0].toByteArray()).value("CurrentURI") == "$base/spotify.flac")
+            check(xml(xml(requests[0].toByteArray()).value("CurrentURIMetaData").toByteArray()).value("title") == "31 Spotify")
+            srv.setSpotifySource(null)
         }finally{fake.stop(0)}
     }
     println("OK · FLAC, HTTP, ContentDirectory, AVTransport, vTuner")

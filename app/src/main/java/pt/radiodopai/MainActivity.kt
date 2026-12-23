@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val state by model.uiState.collectAsStateWithLifecycle()
             val browser by model.browserState.collectAsStateWithLifecycle()
             val manual by model.manualState.collectAsStateWithLifecycle()
+            val spotifyRuntime = remember { SpotifyRuntime(application) }
             RadioTheme {
                 RadioScreen(
                     selected = state.selected,
@@ -75,7 +77,13 @@ class MainActivity : ComponentActivity() {
                     onAddManual = { model.openManualRadio() },
                     onEditManual = model::openManualRadio,
                     catalog = state.catalog,
-                    openPlayerRequest = openPlayerRequest
+                    openPlayerRequest = openPlayerRequest,
+                    spotify = state.sharing.spotify.copy(
+                        supported = spotifyRuntime.supported,
+                        configured = spotifyRuntime.configured
+                    ),
+                    onStartSpotify = model::startSpotify,
+                    onStopSpotify = model::stopSpotify
                 )
                 manual?.let {
                     ManualRadioDialog(it, model::changeManualRadio, model::testManualRadio, model::saveManualRadio, model::deleteManualRadio, model::closeManualRadio)

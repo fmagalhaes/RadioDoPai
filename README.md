@@ -22,7 +22,7 @@ Para ouvir no próprio telefone, escolhe **Ouvir no telemóvel**. A reprodução
 
 ## Gerir o Pioneer
 
-No separador **Pioneer**, abre **Music Server** para disponibilizar a lista ao comando original, **Internet Radio** para ativar e configurar o proxy experimental ou **Diagnóstico** para selecionar a faixa de teste local. O estado da partilha está disponível também no leitor. Quando há reprodução ou partilha ativa, uma barra compacta nos outros separadores permite regressar a **Ouvir**. O botão **Parar e desligar a partilha** termina os dois modos de partilha do Pioneer.
+No separador **Pioneer**, abre **Music Server** para disponibilizar a lista ao comando original, **Internet Radio** para ativar e configurar o proxy experimental, **Diagnóstico** para selecionar a faixa de teste local ou **Spotify Connect** para ativar o recetor experimental do Spotify. O estado da partilha está disponível também no leitor. Quando há reprodução ou partilha ativa, uma barra compacta nos outros separadores permite regressar a **Ouvir**. O botão **Parar e desligar a partilha** termina a sessão Pioneer completa.
 
 ## Descobrir rádios no Radio Browser
 
@@ -64,13 +64,13 @@ Durante a reprodução no telemóvel, toca no leitor multimédia das notificaç�
 
 A app memoriza a última seleção feita no telemóvel. Toca em **Ouvir no Pioneer** para iniciar o controlo direto. Durante essa sessão, as alterações de estação e formato são enviadas automaticamente ao leitor. O catálogo do comando mantém a ordem das rádios iniciais, com a Mellow Mix FLAC em primeiro lugar, e acrescenta as novas rádios no fim. O modo direto procura um único leitor Pioneer N-30 via SSDP com AVTransport. Se o modelo não for reconhecido ou o leitor não aceitar o pedido, usa o comando. A app não liga o amplificador, não muda o volume e não confirma o som das colunas. «A enviar» significa que um cliente está a receber dados.
 
-O servidor UPnP expõe o catálogo inicial, as rádios guardadas e o áudio na sub-rede Wi-Fi, sem autenticação. Usa-o apenas em casa. As fontes iniciais são HTTPS, exceto a Sesimbra FM e as três emissões da Naim Classical, que podem transmitir por HTTP no próprio servidor. A Rádio Observador usa agora uma fonte HTTPS. O controlo local e a transferência para o leitor usam HTTP, como no servidor anterior. A app não lê ficheiros pessoais, não pede credenciais e não contém publicidade ou telemetria. As consultas ao Radio Browser incluem os termos e filtros que escolheste.
+O servidor UPnP expõe o catálogo inicial, as rádios guardadas e o áudio na sub-rede Wi-Fi, sem autenticação. Usa-o apenas em casa. As fontes iniciais são HTTPS, exceto a Sesimbra FM e as três emissões da Naim Classical, que podem transmitir por HTTP no próprio servidor. A Rádio Observador usa agora uma fonte HTTPS. O controlo local e a transferência para o leitor usam HTTP, como no servidor anterior. A utilização de rádio dispensa credenciais e ficheiros pessoais. O Spotify Connect experimental requer uma chave pessoal, guardada no armazenamento privado da aplicação. As consultas ao Radio Browser incluem os termos e filtros que escolheste.
 
 O serviço em primeiro plano usa a rede e mantém o processador disponível durante a sessão. O sistema pode interrompê-lo. A app usa o DNS habitual da rede. Os Favorites antigos foram reconstruídos a partir de fotografias do visor. No MUSIC SERVER e no controlo direto, o áudio conserva o formato da fonte. Para a BBC e as estações da RTP, o programa retira os segmentos AAC das listas HLS sem voltar a comprimir o áudio. No caso de Ogg-FLAC, a app retira o contentor Ogg sem voltar a comprimir o áudio.
 
 ## Compilação
 
-Abre a pasta que contém settings.gradle.kts no Android Studio com JDK 17 e SDK 35. Usa Gradle 8.11.1, Android Gradle Plugin 8.9.2 e Kotlin 2.1.21. O projeto não requer chaves de API. Em Windows executa gradlew.bat :app:assembleDebug. A versão 0.3 pode ser instalada sobre as versões 0.1 e 0.2 se tiveres usado os APK distribuídos nesta conversa. O resultado de uma compilação local fica em app/build/outputs/apk/debug/app-debug.apk. O APK de ensaio fornecido em separado foi montado com o compilador Kotlin e as ferramentas Android de linha de comandos. A chave de teste não faz parte deste arquivo. Para instalar uma compilação com outra assinatura é preciso remover a anterior.
+Abre a pasta que contém settings.gradle.kts no Android Studio com JDK 17 e SDK 35. Usa Gradle 8.11.1, Android Gradle Plugin 8.9.2 e Kotlin 2.1.21. A compilação dispensa chaves de API. Em Windows executa gradlew.bat :app:assembleDebug. A versão 0.3 pode ser instalada sobre as versões 0.1 e 0.2 se tiveres usado os APK distribuídos nesta conversa. O resultado de uma compilação local fica em app/build/outputs/apk/debug/app-debug.apk. O APK de ensaio fornecido em separado foi montado com o compilador Kotlin e as ferramentas Android de linha de comandos. A chave de teste não faz parte deste arquivo. Para instalar uma compilação com outra assinatura é preciso remover a anterior.
 
 ## Internet Radio (experimental)
 
@@ -85,6 +85,22 @@ Também podes experimentar o menu original **INTERNET RADIO** do N-30. A app inc
 
 O Francisco confirmou o funcionamento do proxy, do diagnóstico LPCM e das emissões Mellow Mix FLAC, Smooth FM AAC e Sesimbra FM MP3 no N-30 físico em 21 de dezembro de 2026. Confirmou também que a navegação e a escolha de uma nova rádio pelo menu Radio Browser funcionam. Os marcadores permaneceram guardados e a reprodução continuou com o ecrã bloqueado durante o ensaio efetuado. O N-30 pode aplicar o proxy a outros serviços de Internet, que ficarão dependentes da app enquanto esta configuração estiver ativa. O servidor aceita pedidos do protocolo vTuner e caminhos locais do catálogo/UPnP, incluindo as emissões identificadas por UUID no diretório público. As ligações a emissões descobertas verificam os endereços públicos e o formato recebido. A partilha termina após 15 minutos sem utilização, incluindo navegação. O modo MUSIC SERVER e o controlo direto continuam disponíveis.
 
+## Spotify Connect (experimental)
+
+A compilação ARM64 com as bibliotecas de compatibilidade inclui a opção **Pioneer › Spotify Connect**. O Spotify Soloist oficial corre no próprio telefone, com o mesmo servidor MUSIC SERVER usado pelas rádios.
+
+1. Liga o telefone e o Pioneer à rede de casa. Abre **Pioneer › Spotify Connect**.
+2. Na primeira utilização, cria uma chave pessoal [Spotify Soloist](https://developer.spotify.com/dashboard/soloist) com uma conta Spotify Premium e introduz essa chave na app. Toca em **Ativar Spotify Connect**. O motor oficial é descarregado diretamente do Spotify e a chave é guardada pelo próprio motor no armazenamento privado da aplicação.
+3. Na app Spotify, escolhe **Radio do Pai - Pioneer N-30** no seletor de dispositivos e inicia uma música. Escolhe a qualidade sem perdas nas definições de reprodução do Spotify. O Rádio do Pai apresenta a qualidade efetiva da fonte e aguarda a sua confirmação antes de transmitir. A opção **Permitir fontes Spotify com perdas** permite ouvir expressamente fontes Spotify com perdas, como podcasts.
+4. A app tenta iniciar a reprodução no N-30 via AVTransport. Também podes usar o comando do Pioneer e escolher **MUSIC SERVER › Radio do Pai Android › Spotify**. A entrada Spotify é acrescentada ao fim da lista apenas enquanto o modo está ativo. A seleção de música, pausa e mudança de faixa é feita na app Spotify. Para conservar a amplitude das amostras, deixa o volume do Spotify a 100% e regula o volume na aparelhagem.
+5. Toca em **Parar Spotify** na página Spotify Connect quando terminares. **Parar e desligar a partilha** fecha a sessão completa. A ligação Wi-Fi do telefone tem de permanecer ativa.
+
+O áudio do Spotify é descodificado pelo Soloist para PCM e entregue ao N-30 em FLAC estéreo de 24 bits/44,1 kHz, usando subtramas verbatim para preservar as amostras. A qualidade original da fonte é apresentada separadamente. A opção preferida recusa fontes com perdas sem autorização expressa. A informação da música e a capa, quando disponível, provêm do Spotify. O telefone usa o resolvedor DNS normal do Android. O Spotify Soloist expira ao fim de 90 dias e a app tenta obter uma versão atualizada quando o motor tem 75 dias ou mais. Esta integração carece de validação de reprodução de músicas do Spotify e no Pioneer físico.
+
+### Compilação local com Spotify
+
+As bibliotecas ARM64 adaptadas ao Android são preparadas localmente com o script [prepare_compat.py](experiments/spotify-soloist/prepare_compat.py), usando o código e a versão Debian descritos no [ensaio de compatibilidade](experiments/spotify-soloist/README.md). Coloca o resultado em `.local-spotify/jniLibs/arm64-v8a` e os avisos de licença do Square e das bibliotecas Debian em `.local-spotify/assets/spotify-runtime-licenses`. Compila normalmente com `./gradlew :app:assembleDebug`. As bibliotecas são opcionais para a compilação. O motor proprietário do Spotify e a chave pessoal são obtidos na instalação local e ficam fora do APK e do repositório. A compatibilidade usada neste ensaio tem código de origem publicado pelo Square e pelas distribuições correspondentes, com licenças GPL/LGPL e a exceção de runtime do GCC.
+
 ## Validação do núcleo em computador
 
 A interface usa Jetpack Compose e Material 3, com navegação inferior em ecrãs compactos e lateral em ecrãs largos. Para executar os testes da interface num emulador Android, usa `./gradlew :app:connectedDebugAndroidTest` com o emulador ligado. Os testes do ecrã utilizam ações de reprodução simuladas para verificar a seleção de estação e formato, a partilha pelo Music Server, o teste local, os controlos de paragem e a apresentação e remoção dos metadados e de uma capa de amostra. Os testes do ViewModel verificam a recriação da Activity, a atualização do estado da partilha, os eventos do Media3 durante a reprodução da amostra local e a mudança automática da emissão selecionada. Também verificam os recursos de logótipo das estações iniciais e a interpretação dos dados dos serviços públicos. Os ensaios do Radio Browser usam respostas de amostra para verificar os filtros, os formatos, a persistência, os identificadores e a atualização das listas de partilha.
@@ -97,14 +113,16 @@ O ficheiro tests/Check.kt é um programa JVM independente. Com JDK, Kotlin e FFm
 k=app/src/main/java/pt/radiodopai
 f=app/src/main/res/raw/teste.flac
 ffmpeg -v error -y -i "$f" -c:a copy -f ogg teste.ogg
-kotlinc "$k/Audio.kt" "$k/Upnp.kt" "$k/Player.kt" "$k/Streams.kt" "$k/Vtuner.kt" tests/Check.kt -include-runtime -d teste.jar
-java -jar teste.jar "$f" teste.ogg saida.flac direto.flac
+kotlinc "$k/Audio.kt" "$k/Upnp.kt" "$k/Player.kt" "$k/Streams.kt" "$k/Vtuner.kt" "$k/SpotifyAudio.kt" tests/Check.kt -include-runtime -d teste.jar
+java -jar teste.jar "$f" teste.ogg saida.flac direto.flac spotify-original.pcm spotify.flac
 ffmpeg -v error -y -i "$f" -f s16le original.pcm
 ffmpeg -v error -y -i saida.flac -f s16le saida.pcm
 cmp original.pcm saida.pcm
+ffmpeg -v error -y -i spotify.flac -f s24le spotify-decodificado.pcm
+cmp spotify-original.pcm spotify-decodificado.pcm
 ```
 
-O teste usa a interface de loopback, um servidor HTTP e um recetor AVTransport simulados. O teste verifica também o proxy vTuner com pedidos HTTP simulados, a paginação do catálogo, marcadores, bloqueio de destinos externos e a coexistência com a lista UPnP. Os testes instrumentados incluem a comparação de LPCM com a referência FFmpeg. A descoberta real por Wi-Fi e a compatibilidade do proxy com o N-30 físico exigem um ensaio no local.
+O teste usa a interface de loopback, um servidor HTTP e um recetor AVTransport simulados. O teste verifica também o proxy vTuner com pedidos HTTP simulados, a paginação do catálogo, marcadores, bloqueio de destinos externos e a coexistência com a lista UPnP. A comparação FFmpeg para o Spotify usa PCM estéreo sintético de 24 bits, à frequência de 44,1 kHz. Os testes instrumentados incluem a comparação de LPCM com a referência FFmpeg. A descoberta real por Wi-Fi e a compatibilidade do proxy com o N-30 físico exigem um ensaio no local.
 
 ## Validação das emissões
 

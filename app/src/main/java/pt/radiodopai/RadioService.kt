@@ -36,6 +36,8 @@ const val PLAY = "pt.radiodopai.PLAY"
 internal const val SWITCH = "pt.radiodopai.SWITCH"
 const val MANUAL = "pt.radiodopai.MANUAL"
 const val INTERNET_RADIO = "pt.radiodopai.INTERNET_RADIO"
+internal const val SPOTIFY_START = "pt.radiodopai.SPOTIFY_START"
+internal const val SPOTIFY_STOP = "pt.radiodopai.SPOTIFY_STOP"
 const val END = "pt.radiodopai.END"
 const val PREFS = "radio"
 const val HINT = "No comando, escolhe MUSIC SERVER › Radio do Pai Android."
@@ -50,6 +52,7 @@ class RadioService : Service() {
     private val nm by lazy { getSystemService(NotificationManager::class.java)!! }
 
     private data class Command(val mode: String?, val station: Station)
+    private data class SpotifyCommand(val key: String, val allowLossy: Boolean, val generation: Long = 0, val enabled: Boolean = true, val stoppedStatus: String? = null)
 
     private fun notification(): Notification {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -67,6 +70,15 @@ class RadioService : Service() {
         if (intent?.action == END || intent == null) {
             finishRadio("Rádio parada.")
             return START_NOT_STICKY
+        }
+        if (intent.action == SPOTIFY_STOP) {
+            session?.stopSpotify() ?: stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val spotify = if (intent.action == SPOTIFY_START) {
+            SpotifyCommand(intent.getStringExtra("spotifyKey").orEmpty(), intent.getBooleanExtra("spotifyAllowLossy", false))
+        } else {
+            null
         }
 
         // A selection change must not revive a stopped or manual-only session.
@@ -86,8 +98,12 @@ class RadioService : Service() {
         }
         val command = Command(if (intent.action == SWITCH) PLAY else intent.action, station)
         session?.let {
-            if (command.mode != INTERNET_RADIO) RadioSharing.update { it.copy(directPlayback = command.mode == PLAY) }
-            it.submit(command)
+            if (spotify != null) {
+                it.startSpotify(spotify)
+            } else {
+                if (command.mode != INTERNET_RADIO) RadioSharing.update { state -> state.copy(directPlayback = command.mode == PLAY) }
+                it.submit(command)
+            }
             return START_NOT_STICKY
         }
 
@@ -102,7 +118,7 @@ class RadioService : Service() {
 
         val next = Session()
         session = next
-        next.submit(command)
+        if (spotify != null) next.startSpotify(spotify) else next.submit(command)
         val previous = sessionJob
         sessionJob = scope.launch {
             withContext(NonCancellable) { previous?.join() }
@@ -115,7 +131,8 @@ class RadioService : Service() {
     private fun finishRadio(message: String) {
         session = null
         sessionJob?.cancel()
-        RadioSharing.update { SharingState(status = message) }
+        val runtime = SpotifyRuntime(this)
+        RadioSharing.update { SharingState(status = message, spotify = SpotifyUiState(supported = runtime.supported, configured = runtime.configured)) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -132,6 +149,10 @@ class RadioService : Service() {
     private inner class Session {
         private val commands = Channel<Command>(Channel.CONFLATED)
         private val internetCommands = Channel<Unit>(Channel.CONFLATED)
+        private val spotifyCommands = Channel<SpotifyCommand>(Channel.CONFLATED)
+        @Volatile private var spotifyReceiver: SpotifyReceiver? = null
+        private var spotifyDirect: Job? = null
+        private var spotifyGeneration = 0L
         private var lastUse = SystemClock.elapsedRealtime()
         private var lastTransmission = lastUse
         private var lastPlayback = 0L
@@ -169,10 +190,33 @@ class RadioService : Service() {
                 }
                 return
             }
+            if (command.mode == PLAY && RadioSharing.state.value.spotify.active) stopSpotify()
             requestedPath = command.station.path.takeIf { command.mode == PLAY }
             RadioSharing.update { it.copy(playback = null) }
             lastUse = SystemClock.elapsedRealtime()
             commands.trySend(command)
+        }
+
+        fun startSpotify(command: SpotifyCommand) {
+            spotifyGeneration++
+            spotifyDirect?.cancel()
+            lastUse = SystemClock.elapsedRealtime()
+            requestedPath = null
+            RadioSharing.update { it.copy(directPlayback = false, spotify = it.spotify.copy(active = true, status = "A iniciar Spotify Connect…")) }
+            spotifyCommands.trySend(command.copy(generation = spotifyGeneration))
+        }
+
+        fun stopSpotify(message: String? = "Spotify parado.") {
+            spotifyGeneration++
+            RadioSharing.update {
+                it.copy(
+                    spotify = it.spotify.copy(active = false, paired = false, status = message ?: it.spotify.status, track = null, quality = ""),
+                    playback = it.playback?.takeUnless { playback -> playback.streamPath == spotifyStation.path }
+                )
+            }
+            spotifyDirect?.cancel()
+            spotifyReceiver?.let { receiver -> scope.launch(Dispatchers.IO) { receiver.close() } }
+            spotifyCommands.trySend(SpotifyCommand("", false, generation = spotifyGeneration, enabled = false, stoppedStatus = message))
         }
 
         private fun status(message: String) {
@@ -274,6 +318,15 @@ class RadioService : Service() {
                         execute(command, requireNotNull(server))
                     }
                 }
+                launch {
+                    spotifyCommands.receiveAsFlow().collectLatest { command ->
+                        if (command.enabled) {
+                            runSpotify(command, requireNotNull(server))
+                        } else {
+                            RadioSharing.update { it.copy(spotify = it.spotify.copy(active = false, paired = false, status = command.stoppedStatus ?: it.spotify.status, track = null, quality = "")) }
+                        }
+                    }
+                }
                 awaitCancellation()
             } catch (e: CancellationException) {
                 throw e
@@ -282,6 +335,7 @@ class RadioService : Service() {
             } finally {
                 commands.close()
                 internetCommands.close()
+                spotifyCommands.close()
                 if (watching) runCatching { cmgr.unregisterNetworkCallback(listener) }
                 withContext(NonCancellable + Dispatchers.IO) {
                     try {
@@ -292,6 +346,85 @@ class RadioService : Service() {
                         wifi?.let { if (it.isHeld) it.release() }
                     }
                 }
+            }
+        }
+
+        private suspend fun runSpotify(command: SpotifyCommand, server: MediaServer) {
+            lateinit var source: SpotifyLiveSource
+            source = SpotifyLiveSource {
+                scope.launch {
+                    if (session === this@Session && spotifyReceiver?.audio === source && spotifyGeneration == command.generation) {
+                        lastUse = SystemClock.elapsedRealtime()
+                        spotifyDirect?.cancel()
+                        spotifyDirect = scope.launch { playSpotify(server, source, command.generation) }
+                    }
+                }
+            }
+            lateinit var receiver: SpotifyReceiver
+            receiver = SpotifyReceiver(
+                this@RadioService,
+                source,
+                command.allowLossy,
+                update = { transform ->
+                    scope.launch {
+                        if (session === this@Session && spotifyReceiver === receiver && spotifyGeneration == command.generation) {
+                            RadioSharing.update { it.copy(spotify = transform(it.spotify)) }
+                        }
+                    }
+                },
+                onEnded = {
+                    scope.launch {
+                        if (spotifyReceiver === receiver && spotifyGeneration == command.generation) stopSpotify(null)
+                    }
+                }
+            )
+            spotifyReceiver = receiver
+            try {
+                RadioSharing.update { it.copy(spotify = it.spotify.copy(active = true, status = "A instalar Spotify Soloist…")) }
+                server.setSpotifySource(source)
+                withContext(Dispatchers.IO) { receiver.start(command.key) }
+                awaitCancellation()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (session === this &&
+                    spotifyGeneration == command.generation
+                ) {
+                    RadioSharing.update { it.copy(spotify = it.spotify.copy(status = e.message ?: "Não consegui iniciar Spotify Connect.")) }
+                }
+            } finally {
+                spotifyDirect?.cancel()
+                spotifyReceiver = null
+                withContext(NonCancellable + Dispatchers.IO) {
+                    server.setSpotifySource(null)
+                    receiver.close()
+                }
+                if (session === this && spotifyGeneration == command.generation) {
+                    RadioSharing.update {
+                        it.copy(
+                            spotify = it.spotify.copy(active = false, paired = false, quality = "", track = null),
+                            playback = it.playback?.takeUnless { playback -> playback.streamPath == spotifyStation.path }
+                        )
+                    }
+                }
+            }
+        }
+
+        private suspend fun playSpotify(server: MediaServer, source: SpotifyLiveSource, generation: Long) {
+            try {
+                if (source.hasReceiver) return
+                val player = withContext(Dispatchers.IO) { Player.find(server) { ensureActive() } }
+                if (spotifyReceiver?.audio !== source || source.hasReceiver || spotifyGeneration != generation) return
+                if (player == null) {
+                    status("Spotify pronto. No comando, escolhe MUSIC SERVER › Radio do Pai Android › Spotify.")
+                } else {
+                    withContext(Dispatchers.IO) { player.play(spotifyStation, server.catalog) { ensureActive() } }
+                    status("Pedido enviado · Spotify FLAC")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status("O N-30 não aceitou o Spotify. Usa MUSIC SERVER › Radio do Pai Android › Spotify.")
             }
         }
 

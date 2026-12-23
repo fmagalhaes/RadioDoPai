@@ -130,7 +130,10 @@ fun RadioScreen(
     catalog: List<Station> = stations,
     onAddManual: (() -> Unit)? = null,
     onEditManual: ((Station) -> Unit)? = null,
-    openPlayerRequest: Int = 0
+    openPlayerRequest: Int = 0,
+    spotify: SpotifyUiState = SpotifyUiState(),
+    onStartSpotify: ((String, Boolean) -> Unit)? = null,
+    onStopSpotify: () -> Unit = {}
 ) {
     var destination by rememberSaveable { mutableStateOf(RadioDestination.LISTEN) }
     var visited by rememberSaveable { mutableStateOf(arrayListOf(RadioDestination.LISTEN.name)) }
@@ -272,7 +275,10 @@ fun RadioScreen(
                                                         onStationSelected(diagnosticIndex)
                                                         navigate(RadioDestination.LISTEN)
                                                     },
-                                                    onConfigure = { dialog = "internet-radio" }
+                                                    onConfigure = { dialog = "internet-radio" },
+                                                    spotify = spotify,
+                                                    onStartSpotify = onStartSpotify,
+                                                    onStopSpotify = onStopSpotify
                                                 )
                                             }
                                         }
@@ -416,7 +422,10 @@ internal fun nowPlayingDetails(station: Station, playback: PlaybackInfo?, pollSt
         }
         val track = radioTrack ?: playback.track
         val artwork = key(track) {
-            val cover by produceState<AlbumArtwork?>(null, track) { value = track?.takeIf { pollStation || it.coverData != null }?.let { NowPlaying.cover(it) } }
+            val cover by produceState<AlbumArtwork?>(null, track) {
+                val coverTrack = track?.takeIf { pollStation || it.coverData != null }
+                value = coverTrack?.let { NowPlaying.cover(it, allowLookup = station.path != spotifyStation.path) }
+            }
             cover
         }
         NowPlayingDetails(track, artwork)

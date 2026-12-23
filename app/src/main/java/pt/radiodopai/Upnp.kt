@@ -59,6 +59,14 @@ fun xml(data: ByteArray): Element {
 fun Element.value(tag: String) = getElementsByTagNameNS("*", tag).item(0)?.textContent?.trim().orEmpty()
 
 class Catalog(val base: String, val testLength: Int) {
+    @Volatile private var spotifyRevision = 0
+    val spotifyEnabled: Boolean get() = spotifyRevision % 2 == 1
+
+    @Synchronized
+    internal fun enableSpotify(enabled: Boolean) {
+        if (spotifyEnabled != enabled) spotifyRevision++
+    }
+
     private fun items(catalogue: List<Station>) = catalogue.mapIndexed { i, st ->
         val number = (i + 1).toString().padStart(2, '0')
         val attr = if (st.source.isEmpty()) " size=\"$testLength\" duration=\"0:00:09.000\"" else ""
@@ -70,6 +78,7 @@ class Catalog(val base: String, val testLength: Int) {
     }
 
     fun meta(st: Station): String {
+        if (st == spotifyStation && spotifyEnabled) return didlStart + spotifyItem(stations.size) + "</DIDL-Lite>"
         val catalogue = stations
         val index = catalogue.indexOf(st)
         if (index >= 0) return didlStart + items(catalogue)[index] + "</DIDL-Lite>"
@@ -78,6 +87,10 @@ class Catalog(val base: String, val testLength: Int) {
             """<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="http-get:*:${st.mime}:*">""" +
             "$base/${st.path}</res></item></DIDL-Lite>"
     }
+
+    private fun spotifyItem(radioCount: Int) =
+        """<item id="${spotifyStation.path}" parentID="0" restricted="1"><dc:title>${radioCount + 1} Spotify</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><upnp:artist>Spotify Connect</upnp:artist><res protocolInfo="http-get:*:audio/flac:*">$base/${spotifyStation.path}</res></item>"""
+
     fun soap(kind: String, data: ByteArray): String {
         val root = xml(data)
         val body = root.getElementsByTagNameNS(env, "Body").item(0).childNodes
@@ -86,11 +99,13 @@ class Catalog(val base: String, val testLength: Int) {
         require(kind == cd || kind == cm)
         val snapshot = importedCatalogue
         val catalogue = snapshot.stations
-        val updateId = snapshot.updateId
+        val revision = spotifyRevision
+        val updateId = snapshot.updateId + revision
+        val includeSpotify = revision % 2 == 1
         val args = when (name) {
             "Browse" -> {
                 require(kind == cd)
-                val itemList = items(catalogue)
+                val itemList = items(catalogue) + if (includeSpotify) listOf(spotifyItem(catalogue.size)) else emptyList()
                 val oid = op.value("ObjectID")
                 val meta = op.value("BrowseFlag") == "BrowseMetadata"
                 val items = when {
@@ -98,7 +113,7 @@ class Catalog(val base: String, val testLength: Int) {
                         """<container id="0" parentID="-1" restricted="1" childCount="${itemList.size}"><dc:title>Radio do Pai Android</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>"""
                     )
 
-                    meta -> listOfNotNull(itemList.getOrNull(catalogue.indexOfFirst { it.path == oid }))
+                    meta -> listOfNotNull(itemList.getOrNull(if (includeSpotify && oid == spotifyStation.path) catalogue.size else catalogue.indexOfFirst { it.path == oid }))
                     oid == "0" -> itemList
                     else -> emptyList()
                 }
@@ -161,6 +176,14 @@ class MediaServer(
         bind(InetSocketAddress(ip, 0), 12)
     }
     val catalog = Catalog("http://${ip.hostAddress}:${http.localPort}", test.size)
+    @Volatile private var spotifySource: SpotifyLiveSource? = null
+
+    @Synchronized
+    internal fun setSpotifySource(source: SpotifyLiveSource?) {
+        if (spotifySource !== source) spotifySource?.close()
+        spotifySource = source
+        catalog.enableSpotify(source != null)
+    }
     private var udp: MulticastSocket? = null
     private var internetRadio: ServerSocket? = null
     private val dest = InetSocketAddress(group, 1900)
@@ -360,6 +383,33 @@ class MediaServer(
         if (verb == "SUBSCRIBE" || verb == "UNSUBSCRIBE") return fail("412 Precondition Failed")
         if (verb != "GET" && verb != "HEAD") return fail("405 Method Not Allowed")
         pages[path]?.let { return doc(it.replace("@BASE@", catalog.base).replace("@UDN@", udn)) }
+        if (path == "/${spotifyStation.path}" && (vtuner == null || upnpTarget != null)) {
+            val source = spotifySource ?: return fail("404 Not Found")
+            val extra = "transferMode.dlna.org: Streaming\r\nAccept-Ranges: none\r\n"
+            if (verb == "HEAD") return head("200 OK", "audio/flac", null, extra)
+            if (!slots.tryAcquire()) return fail("503 Busy")
+            try {
+                var last = 0L
+                if (!source.transmit { bytes ->
+                        if (!sent) head("200 OK", "audio/flac", null, extra)
+                        out.write(bytes)
+                        val now = System.nanoTime()
+                        if (now - last > 5_000_000_000L) {
+                            onPlayback(PlaybackInfo(spotifyStation.path, source.track, spotifyStation))
+                            update("A enviar · Spotify FLAC")
+                            last = now
+                        }
+                    }
+                ) {
+                    fail("503 Busy")
+                }
+            } catch (_: Exception) {
+                fail("502 Bad Gateway")
+            } finally {
+                slots.release()
+            }
+            return
+        }
         val station = internetStation ?: allStreams().find { "/" + it.path == path } ?: return fail("404 Not Found")
         val dlna = "transferMode.dlna.org: Streaming\r\n"
         val pcm = internetStation != null && station.format == "FLAC"
@@ -433,6 +483,7 @@ class MediaServer(
     @Synchronized
     override fun close() {
         if (!live.getAndSet(false)) return
+        setSpotifySource(null)
         runCatching { internetRadio?.close() }
         runCatching { http.close() }
         udp?.let {

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -48,6 +49,45 @@ import org.junit.runner.RunWith
 class RadioScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun spotifySettingsRequireExplicitKeyAndLossySelection() {
+        var state by mutableStateOf(SpotifyUiState(supported = true))
+        val commands = mutableListOf<Pair<String, Boolean>>()
+        var stopped = false
+        compose.setContent {
+            RadioTheme {
+                PioneerScreen(
+                    page = PioneerPage.SPOTIFY,
+                    onPage = {},
+                    status = "Partilha disponível",
+                    detail = "",
+                    sharing = false,
+                    directPlayback = false,
+                    internetAddress = "",
+                    internetStatus = "",
+                    onManual = {},
+                    onInternetRadio = {},
+                    onStopSharing = {},
+                    onDiagnostic = {},
+                    onConfigure = {},
+                    spotify = state,
+                    onStartSpotify = { key, allow ->
+                        commands.add(key to allow)
+                        state = state.copy(active = true, configured = true, quality = "Sem perdas · 24 bits")
+                    },
+                    onStopSpotify = { stopped = true }
+                )
+            }
+        }
+        compose.onNodeWithText("Ativar Spotify Connect").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Chave pessoal do Spotify Soloist").performScrollTo().performTextInput("chave-teste")
+        compose.onNodeWithText("Ativar Spotify Connect").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf("chave-teste" to false), commands) }
+        compose.onNodeWithText("Sem perdas · 24 bits").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Parar Spotify").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(stopped) }
+    }
 
     @Test
     fun navigationAndContentRespectSystemBars() {

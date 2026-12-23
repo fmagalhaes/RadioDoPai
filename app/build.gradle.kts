@@ -27,6 +27,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 android {
     namespace = "pt.radiodopai"
@@ -35,14 +36,19 @@ android {
         applicationId = "pt.radiodopai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
     androidResources {
         noCompress += "flac"
     }
+    // Optional, locally built Spotify compatibility runtime (ARM64). Soloist
+    // itself is downloaded from Spotify onto the user's device.
+    sourceSets.getByName("main").jniLibs.srcDir(rootProject.file(".local-spotify/jniLibs"))
+    sourceSets.getByName("main").assets.srcDir(rootProject.file(".local-spotify/assets"))
+    packaging.jniLibs.useLegacyPackaging = true
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
