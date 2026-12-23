@@ -1,5 +1,6 @@
 package pt.radiodopai
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -44,6 +45,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.Wallpapers
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -72,8 +75,10 @@ internal fun RadioPlayerScreen(
     val currentDetails = nowPlayingDetails(stream, current, pollStation = current === pioneerPlayback)
     val phoneActive = phonePlayback != null || phoneState.startsWith("Em pausa no telemóvel")
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 680.dp || (maxHeight < 480.dp && maxWidth >= 520.dp)
-        val compactHeight = maxHeight < 560.dp
+        val availableWidth = this.maxWidth
+        val availableHeight = this.maxHeight
+        val wide = availableWidth >= 680.dp || (availableHeight < 480.dp && availableWidth >= 520.dp)
+        val compactHeight = availableHeight < 560.dp
         val artworkSize = when {
             wide -> 260.dp
             compactHeight -> 120.dp
@@ -169,12 +174,13 @@ internal fun RadioPlayerScreen(
 @Composable
 private fun PlayerArtworkHeader(station: Station, details: NowPlayingDetails, artworkSize: Dp) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val availableWidth = this.maxWidth
         val hasTrack = details.track?.let { it.title.isNotBlank() || it.artist.isNotBlank() || it.album.isNotBlank() } == true
-        val centeredSize = minOf(artworkSize, maxWidth)
-        val sideSize = minOf(centeredSize, maxWidth * 0.42f)
-        val detailsWidth = (maxWidth - sideSize - 12.dp).coerceAtLeast(0.dp)
+        val centeredSize = minOf(artworkSize, availableWidth)
+        val sideSize = minOf(centeredSize, availableWidth * 0.42f)
+        val detailsWidth = (availableWidth - sideSize - 12.dp).coerceAtLeast(0.dp)
         val imageSize by animateDpAsState(if (hasTrack) sideSize else centeredSize, tween(320), label = "Artwork size")
-        val imageOffset by animateDpAsState(if (hasTrack) 0.dp else (maxWidth - centeredSize) / 2, tween(320), label = "Artwork position")
+        val imageOffset by animateDpAsState(if (hasTrack) 0.dp else (availableWidth - centeredSize) / 2, tween(320), label = "Artwork position")
         Box(Modifier.fillMaxWidth().heightIn(min = centeredSize)) {
             RadioArtwork(
                 station,
@@ -227,6 +233,63 @@ internal fun PlaybackSummary(
                 if (playback != null) Text(label, style = MaterialTheme.typography.bodySmall)
             }
             Text("Ver", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Preview(
+    name = "Leitor claro",
+    showBackground = true,
+    widthDp = 412,
+    heightDp = 900,
+    locale = "pt-rPT",
+    apiLevel = 34,
+    wallpaper = Wallpapers.BLUE_DOMINATED_EXAMPLE
+)
+@Preview(
+    name = "Leitor escuro",
+    showBackground = true,
+    widthDp = 412,
+    heightDp = 900,
+    locale = "pt-rPT",
+    apiLevel = 34,
+    wallpaper = Wallpapers.BLUE_DOMINATED_EXAMPLE,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+private fun RadioPlayerScreenPreview() {
+    RadioPlayerPreviewContent(playing = false)
+}
+
+@Preview(name = "Em reprodução", showBackground = true, widthDp = 412, heightDp = 900, locale = "pt-rPT", apiLevel = 34)
+@Preview(name = "Tablet horizontal", showBackground = true, widthDp = 1280, heightDp = 800, locale = "pt-rPT", apiLevel = 34)
+@Composable
+private fun RadioPlayerScreenPlayingPreview() {
+    RadioPlayerPreviewContent(playing = true)
+}
+
+@Composable
+private fun RadioPlayerPreviewContent(playing: Boolean) {
+    val station = stations.first()
+    RadioTheme {
+        Surface(Modifier.fillMaxSize()) {
+            RadioPlayerScreen(
+                station = station,
+                stream = station,
+                favorites = listOf(station.path),
+                status = "Liga o N-30 e usa a rede Wi-Fi de casa.",
+                sharing = false,
+                directPlayback = false,
+                phoneState = if (playing) "A ouvir no telemóvel" else "Telemóvel · sem reprodução",
+                pioneerPlayback = null,
+                phonePlayback = if (playing) PlaybackInfo(station.path, TrackInfo("Título da música", "Artista", "Álbum")) else null,
+                onFavoriteChanged = {},
+                onFormat = {},
+                onPlayPioneer = {},
+                onPlayPhone = {},
+                onStopSharing = {},
+                onStopPhone = {}
+            )
         }
     }
 }
