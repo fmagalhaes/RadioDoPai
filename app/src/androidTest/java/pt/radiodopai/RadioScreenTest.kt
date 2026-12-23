@@ -348,7 +348,7 @@ class RadioScreenTest {
     }
 
     @Test
-    fun artworkAndPrimaryControlsKeepTheirPositionDuringPlayback() {
+    fun artworkSlidesBesideTrackDetailsAndReturnsToCenter() {
         val station = stations.single { it.path == "cheese.flac" }
         val artwork = ByteArrayOutputStream().also { output ->
             Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
@@ -386,12 +386,20 @@ class RadioScreenTest {
         compose.waitUntil(5000) { compose.onAllNodes(hasContentDescription("Capa do álbum")).fetchSemanticsNodes().isNotEmpty() }
         // Scroll to the top again if the smaller viewport needed scrolling to reach the phone button.
         compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100000f) }
-        assertEquals(artworkBounds, compose.onNodeWithTag("player-artwork").fetchSemanticsNode().boundsInWindow)
+        val playingArtworkBounds = compose.onNodeWithTag("player-artwork").fetchSemanticsNode().boundsInWindow
+        val trackBounds = compose.onNodeWithText("Música de teste").fetchSemanticsNode().boundsInWindow
+        assertTrue(playingArtworkBounds.left < artworkBounds.left)
+        assertTrue(trackBounds.left > playingArtworkBounds.right)
         assertEquals(stationBounds, compose.onNodeWithText(station.name).fetchSemanticsNode().boundsInWindow)
         assertEquals(controlBounds, compose.onNodeWithText("Ouvir no Pioneer").fetchSemanticsNode().boundsInWindow)
         compose.onNodeWithText("Música de teste").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Artista de teste").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Álbum de teste").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { playback = PlaybackInfo(station.path) }
+        compose.onNodeWithText("Música de teste").assertDoesNotExist()
+        assertEquals(artworkBounds, compose.onNodeWithTag("player-artwork").fetchSemanticsNode().boundsInWindow)
+        compose.runOnIdle { playback = PlaybackInfo(station.path, track) }
+        compose.onNodeWithText("Música de teste").assertIsDisplayed()
         compose.onNodeWithText("Parar no telemóvel").performScrollTo().performClick()
         compose.onNodeWithText("Música de teste").assertDoesNotExist()
         compose.onNodeWithContentDescription("Capa do álbum").assertDoesNotExist()

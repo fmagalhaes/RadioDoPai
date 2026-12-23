@@ -1,17 +1,24 @@
 package pt.radiodopai
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -36,6 +44,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -71,13 +80,7 @@ internal fun RadioPlayerScreen(
             else -> 180.dp
         }
         val artwork: @Composable () -> Unit = {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                RadioArtwork(
-                    station,
-                    currentDetails.artwork,
-                    Modifier.widthIn(max = artworkSize).fillMaxWidth().aspectRatio(1f).testTag("player-artwork")
-                )
-            }
+            PlayerArtworkHeader(station, currentDetails, artworkSize)
         }
         val controls: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,9 +144,6 @@ internal fun RadioPlayerScreen(
                 if (phonePlayback != null && phonePlayback.streamPath != stream.path) {
                     NowPlayingPanel(phonePlayback, showStation = true, pollStation = false)
                 }
-                if (current != null && !station.isLocal) {
-                    TrackDetails(currentDetails)
-                }
             }
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -161,6 +161,33 @@ internal fun RadioPlayerScreen(
                     artwork()
                     controls()
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerArtworkHeader(station: Station, details: NowPlayingDetails, artworkSize: Dp) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val hasTrack = details.track?.let { it.title.isNotBlank() || it.artist.isNotBlank() || it.album.isNotBlank() } == true
+        val centeredSize = minOf(artworkSize, maxWidth)
+        val sideSize = minOf(centeredSize, maxWidth * 0.42f)
+        val detailsWidth = (maxWidth - sideSize - 12.dp).coerceAtLeast(0.dp)
+        val imageSize by animateDpAsState(if (hasTrack) sideSize else centeredSize, tween(320), label = "Artwork size")
+        val imageOffset by animateDpAsState(if (hasTrack) 0.dp else (maxWidth - centeredSize) / 2, tween(320), label = "Artwork position")
+        Box(Modifier.fillMaxWidth().heightIn(min = centeredSize)) {
+            RadioArtwork(
+                station,
+                details.artwork,
+                Modifier.align(Alignment.CenterStart).offset(x = imageOffset).size(imageSize).testTag("player-artwork")
+            )
+            AnimatedContent(
+                targetState = details.takeIf { hasTrack },
+                modifier = Modifier.align(Alignment.CenterEnd).width(detailsWidth),
+                transitionSpec = { fadeIn(tween(160, delayMillis = 220)) togetherWith fadeOut(tween(100)) },
+                label = "Track details"
+            ) { visibleDetails ->
+                if (visibleDetails != null) TrackDetails(visibleDetails)
             }
         }
     }
